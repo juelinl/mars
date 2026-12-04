@@ -1,0 +1,17 @@
+Graph construction: lock label_lookup_ while reading a cluster's entry during insertion (data race under parallel insertion).
+
+diff --git a/src/graph/detail/insert_update.inl b/src/graph/detail/insert_update.inl
+index 9b820189..cd124c26 100644
+--- a/src/graph/detail/insert_update.inl
++++ b/src/graph/detail/insert_update.inl
+@@ -402,7 +402,9 @@
+         if (label == entry) {
+             currObj = cur_c;
+         } else {
+-            currObj = label_lookup_[entry];
++            // Parallel cluster insertion: other threads insert into label_lookup_ (and may rehash it).
++            std::unique_lock <std::mutex> lock_table(label_lookup_lock);
++            currObj = label_lookup_.at(entry);
+         }
+         enterpoint_copy = currObj;
+         entry_map[cur_c] = enterpoint_copy;

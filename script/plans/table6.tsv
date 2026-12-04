@@ -1,0 +1,44 @@
+# Table 6: every cell's configuration and frozen setting as the paper measured it (see README.md next to this file).
+dataset	block	system	config	plan_row	row	target
+lotte	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n64-k1050-s300 64 1050 300	Chimera-CPU (existing components)	0.95
+lotte	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n147-k2500-s525 147 2500 525	Chimera-CPU (existing components)	0.99
+lotte	ssd	mars	ssd+full8+docorder+nopagemates+nofill+percore	n64-k1050-s300 64 1050 300	+ AMX, partitioned reduction	0.95
+lotte	ssd	mars	ssd+full8+docorder+nopagemates+nofill+percore	n147-k2500-s525 147 2500 525	+ AMX, partitioned reduction	0.99
+lotte	ssd	mars	ssd+full8+nopagemates+nofill+percore	n64-k1050-s300 64 1050 300	+ similarity order	0.95
+lotte	ssd	mars	ssd+full8+nopagemates+nofill+percore	n147-k2500-s525 147 2500 525	+ similarity order	0.99
+lotte	ssd	mars	ssd+full8+nofill+percore	n64-k1050-s300 64 1050 300	+ page-mates	0.95
+lotte	ssd	mars	ssd+full8+nofill+percore	n147-k2500-s525 147 2500 525	+ page-mates	0.99
+lotte	ssd	mars	ssd+full8+percore	n64-k850-s300 64 850 300	+ missing-token fill	0.95
+lotte	ssd	mars	ssd+full8+percore	n147-k1650-s525 147 1650 525	+ missing-token fill	0.99
+lotte	ssd	mars	ssd+full8+percore	n55-k900-c94 55 900 0.94	+ adaptive shortlist	0.95
+lotte	ssd	mars	ssd+full8+percore	n128-k1800-c97 128 1800 0.97	+ adaptive shortlist	0.99
+lotte	ssd	mars	ssd+percore	n55-k900-c94 55 900 0.94	+ progressive reranking	0.95
+lotte	ssd	mars	ssd+percore	n128-k1800-c97 128 1800 0.97	+ progressive reranking	0.99
+hotpot	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n222-k4150-s1500 222 4150 1500	Chimera-CPU (existing components)	0.95
+hotpot	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n278-k13000-s1500 278 13000 1500	Chimera-CPU (existing components)	0.99
+hotpot	ssd	mars	ssd+full8+docorder+nopagemates+nofill+percore	n222-k4150-s1500 222 4150 1500	+ AMX, partitioned reduction	0.95
+hotpot	ssd	mars	ssd+full8+docorder+nopagemates+nofill+percore	n278-k13000-s1500 278 13000 1500	+ AMX, partitioned reduction	0.99
+hotpot	ssd	mars	ssd+full8+nopagemates+nofill+percore	n222-k4150-s1500 222 4150 1500	+ similarity order	0.95
+hotpot	ssd	mars	ssd+full8+nopagemates+nofill+percore	n222-k15600-s1500 222 15600 1500	+ similarity order	0.99
+hotpot	ssd	mars	ssd+full8+nofill+percore	n111-k4300-s675 111 4300 675	+ page-mates	0.95
+hotpot	ssd	mars	ssd+full8+nofill+percore	n222-k13000-s1500 222 13000 1500	+ page-mates	0.99
+hotpot	ssd	mars	ssd+full8+percore	n111-k2150-s675 111 2150 675	+ missing-token fill	0.95
+hotpot	ssd	mars	ssd+full8+percore	n222-k5200-s1500 222 5200 1500	+ missing-token fill	0.99
+hotpot	ssd	mars	ssd+full8+percore	n81-k3200-c95 81 3200 0.95	+ adaptive shortlist	0.95
+hotpot	ssd	mars	ssd+full8+percore	n256-k5000-c98 256 5000 0.98	+ adaptive shortlist	0.99
+hotpot	ssd	mars	ssd+percore	n81-k3200-c95 81 3200 0.95	+ progressive reranking	0.95
+hotpot	ssd	mars	ssd+percore	n256-k5000-c98 256 5000 0.98	+ progressive reranking	0.99
+msmarco	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n28-k2300-s424 28 2300 424	Chimera-CPU (existing components)	0.95
+msmarco	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n108-k4400-s700 108 4400 700	Chimera-CPU (existing components)	0.99
+msmarco	ssd	mars	ssd+full8+docorder+nopagemates+nofill+percore	n28-k2300-s424 28 2300 424	+ AMX, partitioned reduction	0.95
+msmarco	ssd	mars	ssd+full8+docorder+nopagemates+nofill+percore	n135-k3300-s700 135 3300 700	+ AMX, partitioned reduction	0.99
+msmarco	ssd	mars	ssd+full8+nopagemates+nofill+percore	n28-k2300-s424 28 2300 424	+ similarity order	0.95
+msmarco	ssd	mars	ssd+full8+nopagemates+nofill+percore	n135-k3300-s700 135 3300 700	+ similarity order	0.99
+msmarco	ssd	mars	ssd+full8+nofill+percore	n28-k1450-s424 28 1450 424	+ page-mates	0.95
+msmarco	ssd	mars	ssd+full8+nofill+percore	n108-k3300-s700 108 3300 700	+ page-mates	0.99
+msmarco	ssd	mars	ssd+full8+percore	n28-k1150-s424 28 1150 424	+ missing-token fill	0.95
+msmarco	ssd	mars	ssd+full8+percore	n108-k2200-s700 108 2200 700	+ missing-token fill	0.99
+msmarco	ssd	mars	ssd+full8+percore	n24-k1400-c92 24 1400 0.92	+ adaptive shortlist	0.95
+msmarco	ssd	mars	ssd+full8+percore	n108-k2200-c98 108 2200 0.98	+ adaptive shortlist	0.99
+msmarco	ssd	mars	ssd+percore	n24-k1400-c92 24 1400 0.92	+ progressive reranking	0.95
+msmarco	ssd	mars	ssd+percore	n108-k2200-c98 108 2200 0.98	+ progressive reranking	0.99

@@ -1,0 +1,29 @@
+# Figure 5: every bar's configuration and setting as the paper measured it (see README.md next to this file).
+dataset	arm	system	config	plan_row
+lotte	avx-merge	mars	dram+full8+rabitq+merge+nofill+profile+percore	n48-k1800-s424 48 1800 424
+lotte	avx-dense	mars	dram+full8+rabitq+dense+nofill+profile+percore	n48-k1800-s424 48 1800 424
+lotte	avx-part	mars	dram+full8+rabitq+nofill+profile+percore	n48-k1800-s424 48 1800 424
+lotte	vnni-merge	mars	dram+full8+vnni+merge+nofill+profile+percore	n48-k1800-s424 48 1800 424
+lotte	vnni-dense	mars	dram+full8+vnni+dense+nofill+profile+percore	n48-k1800-s424 48 1800 424
+lotte	vnni-part	mars	dram+full8+vnni+nofill+profile+percore	n48-k1800-s424 48 1800 424
+lotte	amx-merge	mars	dram+full8+merge+nofill+profile+percore	n48-k1800-s424 48 1800 424
+lotte	amx-dense	mars	dram+full8+dense+nofill+profile+percore	n48-k1800-s424 48 1800 424
+lotte	amx-part	mars	dram+full8+nofill+profile+percore	n48-k1800-s424 48 1800 424
+hotpot	avx-merge	mars	dram+full8+rabitq+merge+nofill+profile+percore	n48-k8818-s1039 48 8818 1039
+hotpot	avx-dense	mars	dram+full8+rabitq+dense+nofill+profile+percore	n48-k8818-s1039 48 8818 1039
+hotpot	avx-part	mars	dram+full8+rabitq+nofill+profile+percore	n48-k8818-s1039 48 8818 1039
+hotpot	vnni-merge	mars	dram+full8+vnni+merge+nofill+profile+percore	n48-k8818-s1039 48 8818 1039
+hotpot	vnni-dense	mars	dram+full8+vnni+dense+nofill+profile+percore	n48-k8818-s1039 48 8818 1039
+hotpot	vnni-part	mars	dram+full8+vnni+nofill+profile+percore	n48-k8818-s1039 48 8818 1039
+hotpot	amx-merge	mars	dram+full8+merge+nofill+profile+percore	n48-k8818-s1039 48 8818 1039
+hotpot	amx-dense	mars	dram+full8+dense+nofill+profile+percore	n48-k8818-s1039 48 8818 1039
+hotpot	amx-part	mars	dram+full8+nofill+profile+percore	n48-k8818-s1039 48 8818 1039
+msmarco	avx-merge	mars	dram+full8+rabitq+merge+nofill+profile+percore	n32-k1800-s424 32 1800 424
+msmarco	avx-dense	mars	dram+full8+rabitq+dense+nofill+profile+percore	n32-k1800-s424 32 1800 424
+msmarco	avx-part	mars	dram+full8+rabitq+nofill+profile+percore	n32-k1800-s424 32 1800 424
+msmarco	vnni-merge	mars	dram+full8+vnni+merge+nofill+profile+percore	n32-k1800-s424 32 1800 424
+msmarco	vnni-dense	mars	dram+full8+vnni+dense+nofill+profile+percore	n32-k1800-s424 32 1800 424
+msmarco	vnni-part	mars	dram+full8+vnni+nofill+profile+percore	n32-k1800-s424 32 1800 424
+msmarco	amx-merge	mars	dram+full8+merge+nofill+profile+percore	n32-k1800-s424 32 1800 424
+msmarco	amx-dense	mars	dram+full8+dense+nofill+profile+percore	n32-k1800-s424 32 1800 424
+msmarco	amx-part	mars	dram+full8+nofill+profile+percore	n32-k1800-s424 32 1800 424

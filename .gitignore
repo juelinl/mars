@@ -1,0 +1,12 @@
+# upstream code fetched at its pinned commit by setup.sh (not redistributed: no license)
+baseline/emvb/upstream/
+baseline/gem/upstream/
+baseline/igp/upstream/
+# corpora and indexes (dataset/README.md)
+dataset/*
+!dataset/README.md
+__pycache__/
+# environments, builds, scratch files and results (ROOT in script/config.sh)
+work/
+# macOS folder metadata
+.DS_Store

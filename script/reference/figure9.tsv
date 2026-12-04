@@ -1,0 +1,10 @@
+# Figure 9 and Section 7.9: every bar as the paper measured it (see README.md next to this file).
+dataset	system	placement	qps	gib
+wiki	mars	hybrid	2192.9	111.69
+wiki	mars	ssd	669.8	4.12
+wiki	chimera	ssd	347.6	18.51
+wiki	plaid	dram	55.2	324.49
+msmarco2	mars	hybrid	1883.6	340.26
+msmarco2	mars	ssd	718.3	13.90
+msmarco2	chimera	ssd	297.9	107.23
+msmarco2	plaid	ssd	37.9	185.72

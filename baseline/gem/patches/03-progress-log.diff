@@ -1,0 +1,37 @@
+Graph construction: optional progress log.
+
+diff --git a/src/build/cluster_graph.cpp b/src/build/cluster_graph.cpp
+index d6cf71d6..228ac0a8 100644
+--- a/src/build/cluster_graph.cpp
++++ b/src/build/cluster_graph.cpp
+@@ -1,6 +1,9 @@
+ #include "graph/index_impl.h"
+ #include "distance/kernels.h"
++#include <chrono>
++#include <cstdlib>
+ #include <cstring>
++#include <iostream>
+ #include <limits>
+ #include <stdexcept>
+ 
+@@ -26,7 +29,20 @@ Graph Graph::build(const EncodedCorpus& corpus, const BuildOptions& options) {
+         std::memcpy(&right, b, sizeof(right));
+         return qemd_distance(left.codes, left.vecnum, right.codes, right.vecnum, table, centers);
+     };
++    // Optional progress log for long builds: GEM_BUILD_PROGRESS=N prints every N clusters.
++    const char* every_env = std::getenv("GEM_BUILD_PROGRESS");
++    const std::size_t every = every_env ? std::strtoull(every_env, nullptr, 10) : 0;
++    const auto start = std::chrono::steady_clock::now();
++    std::size_t done = 0, inserted = 0;
+     for (const auto& cluster : corpus.clusters) {
++        // clusters and insertions completed before this one
++        if (every && done && done % every == 0)
++            std::cerr << "[PROGRESS] clusters=" << done << "/" << corpus.clusters.size()
++                      << " insertions=" << inserted << " seconds="
++                      << std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count()
++                      << std::endl;
++        ++done;
++        inserted += cluster.size();
+         if (cluster.empty()) continue;
+         impl->graph->entry_map.clear();
+         const auto entry = cluster.front();

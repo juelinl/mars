@@ -1,0 +1,31 @@
+A public time point that find_candidate_docs sets once the probes are chosen, so the driver can split phase 1 into routing and the union of the probed lists. Ranked ids unchanged.
+
+diff --git a/include/DocumentScorer.hpp b/include/DocumentScorer.hpp
+index 107e3295..2941bf4c 100644
+--- a/include/DocumentScorer.hpp
++++ b/include/DocumentScorer.hpp
+@@ -14,6 +14,7 @@
+ #include <immintrin.h>
+ #include <filesystem>
+ #include <iterator>
++#include <chrono>  // patch 05: the stage timer
+ #include <sstream>
+ #include <map>
+ #include "Heap.hpp"
+@@ -82,6 +83,8 @@ public:
+     ProductQuantizerX pq; 
+     size_t globalCounter = 0;
+ 
++    std::chrono::high_resolution_clock::time_point t_probes_chosen;  // set by find_candidate_docs
++
+     DocumentScorer(const string doclens_path, const string decomposed_index_path, const size_t max_query_terms)
+     {
+         start_sorted = new size_t[BUFFER_SIZE];
+@@ -281,6 +284,7 @@ public:
+             }
+         }
+ 
++        t_probes_chosen = std::chrono::high_resolution_clock::now();  // timer for the Figure 1a stage split
+         set<size_t> unique_centroids;
+         for (auto &centr : closest_centroids_ids)
+         {

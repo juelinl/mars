@@ -1,0 +1,44 @@
+# Table 6: every cell's throughput as the paper measured it (see README.md next to this file).
+dataset	block	row	target	qps
+lotte	ssd	Chimera-CPU (existing components)	0.95	907.1
+lotte	ssd	Chimera-CPU (existing components)	0.99	446.3
+lotte	ssd	+ AMX, partitioned reduction	0.95	1165.9
+lotte	ssd	+ AMX, partitioned reduction	0.99	563.9
+lotte	ssd	+ similarity order	0.95	1298.0
+lotte	ssd	+ similarity order	0.99	632.0
+lotte	ssd	+ page-mates	0.95	1301.4
+lotte	ssd	+ page-mates	0.99	631.3
+lotte	ssd	+ missing-token fill	0.95	1393.6
+lotte	ssd	+ missing-token fill	0.99	728.1
+lotte	ssd	+ adaptive shortlist	0.95	1433.8
+lotte	ssd	+ adaptive shortlist	0.99	778.3
+lotte	ssd	+ progressive reranking	0.95	1551.6
+lotte	ssd	+ progressive reranking	0.99	834.4
+hotpot	ssd	Chimera-CPU (existing components)	0.95	216.0
+hotpot	ssd	Chimera-CPU (existing components)	0.99	146.3
+hotpot	ssd	+ AMX, partitioned reduction	0.95	269.5
+hotpot	ssd	+ AMX, partitioned reduction	0.99	152.2
+hotpot	ssd	+ similarity order	0.95	328.0
+hotpot	ssd	+ similarity order	0.99	204.7
+hotpot	ssd	+ page-mates	0.95	502.7
+hotpot	ssd	+ page-mates	0.99	223.7
+hotpot	ssd	+ missing-token fill	0.95	622.2
+hotpot	ssd	+ missing-token fill	0.99	310.2
+hotpot	ssd	+ adaptive shortlist	0.95	645.4
+hotpot	ssd	+ adaptive shortlist	0.99	322.7
+hotpot	ssd	+ progressive reranking	0.95	675.0
+hotpot	ssd	+ progressive reranking	0.99	338.5
+msmarco	ssd	Chimera-CPU (existing components)	0.95	864.5
+msmarco	ssd	Chimera-CPU (existing components)	0.99	359.0
+msmarco	ssd	+ AMX, partitioned reduction	0.95	1026.0
+msmarco	ssd	+ AMX, partitioned reduction	0.99	498.6
+msmarco	ssd	+ similarity order	0.95	1236.7
+msmarco	ssd	+ similarity order	0.99	577.8
+msmarco	ssd	+ page-mates	0.95	1504.2
+msmarco	ssd	+ page-mates	0.99	632.0
+msmarco	ssd	+ missing-token fill	0.95	1628.5
+msmarco	ssd	+ missing-token fill	0.99	713.3
+msmarco	ssd	+ adaptive shortlist	0.95	1795.1
+msmarco	ssd	+ adaptive shortlist	0.99	774.5
+msmarco	ssd	+ progressive reranking	0.95	1885.5
+msmarco	ssd	+ progressive reranking	0.99	812.5

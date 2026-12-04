@@ -1,0 +1,45 @@
+Graph construction: allow a corpus given as fine-centroid codes only (the full vectors are needed for reranking, not for the graph).
+
+diff --git a/src/encoding/corpus.cpp b/src/encoding/corpus.cpp
+index 1ea627fa..58ba1ccf 100644
+--- a/src/encoding/corpus.cpp
++++ b/src/encoding/corpus.cpp
+@@ -8,13 +8,15 @@
+ namespace gem {
+ VectorSetView MultiVectors::at(std::size_t id) const {
+     if (id >= size()) throw std::out_of_range("document/query id out of range");
+-    return {values.data() + offsets[id] * dimension,
++    // codes-only corpus (graph construction): no vector values, a null data pointer
++    return {values.empty() ? nullptr : values.data() + offsets[id] * dimension,
+             static_cast<std::size_t>(offsets[id + 1] - offsets[id]), dimension};
+ }
+ 
+ void MultiVectors::validate() const {
++    // values may be empty for a codes-only corpus: graph construction reads only the codes
+     if (!dimension || dimension > INT32_MAX || offsets.size() < 2 || offsets[0] != 0 ||
+-        values.size() % dimension || offsets.back() != values.size() / dimension)
++        values.size() % dimension || (!values.empty() && offsets.back() != values.size() / dimension))
+         throw std::invalid_argument("invalid vector dimensions or offsets");
+     for (std::size_t i = 1; i < offsets.size(); ++i)
+         if (offsets[i] <= offsets[i - 1] || offsets[i] - offsets[i - 1] > INT32_MAX)
+diff --git a/src/index.cpp b/src/index.cpp
+index 0d59fb5d..4ceb3f79 100644
+--- a/src/index.cpp
++++ b/src/index.cpp
+@@ -1,6 +1,7 @@
+ #include "gem/index.h"
+ #include "graph/index.h"
+ #include "search/pipeline.h"
++#include <stdexcept>
+ 
+ namespace gem {
+ struct Index::Impl {
+@@ -33,6 +34,8 @@ void Index::repair() { impl_->graph->repair(impl_->corpus); }
+ void Index::search(VectorSetView query, const SearchOptions& options,
+                    QueryWorkspace& workspace, std::vector<Result>& results) const {
+     const auto& corpus = impl_->corpus;
++    if (corpus.documents.values.empty())
++        throw std::invalid_argument("search needs the document vectors (index built from a codes-only corpus)");
+     detail::validate_query(query, corpus, options);
+     if (!workspace.impl_) workspace.impl_ = std::make_unique<QueryWorkspace::Impl>();
+     auto& scratch = *workspace.impl_;

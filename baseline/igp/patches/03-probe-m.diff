@@ -1,0 +1,25 @@
+IGP_PROBE_M environment variable overrides M of the centroid HNSW graph (default 64), built at search start.
+
+diff --git a/src/include/alg/probe/IGP/IGPProximityGraphProbe.hpp b/src/include/alg/probe/IGP/IGPProximityGraphProbe.hpp
+index 3a5b10f0..b8ebb38c 100644
+--- a/src/include/alg/probe/IGP/IGPProximityGraphProbe.hpp
++++ b/src/include/alg/probe/IGP/IGPProximityGraphProbe.hpp
+@@ -5,6 +5,7 @@
+ #ifndef VECTORSETSEARCH_SRC_INCLUDE_ALG_PROBE_IGP_IGPPROXIMITYGRAPHPROBE_HPP_
+ #define VECTORSETSEARCH_SRC_INCLUDE_ALG_PROBE_IGP_IGPPROXIMITYGRAPHPROBE_HPP_
+ 
++#include <cstdlib>
+ #include <queue>
+ #include <numeric>
+ #include <set>
+@@ -47,7 +48,9 @@ class IGPProximityGraphProbe {
+   void build_hnsw(const float *centroid_l,
+                   const uint32_t n_centroid, const uint32_t vec_dim) {
+     const size_t max_element = n_centroid;
+-    const uint32_t M = 64;
++    // IGP_PROBE_M overrides M (default 64 as built for our indexes; upstream 32); efConstruction unchanged
++    const char *m_env = std::getenv("IGP_PROBE_M");
++    const uint32_t M = m_env && *m_env ? static_cast<uint32_t>(std::strtoul(m_env, nullptr, 10)) : 64;
+     const uint32_t efConstruction = 200;
+     _ip_space = std::make_unique<hnswlib_probe::InnerProductSpace>(vec_dim);
+     _hnsw_index = std::make_unique<hnswlib_probe::HierarchicalNSW<float>>(_ip_space.get(),

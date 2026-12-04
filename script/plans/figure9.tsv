@@ -1,0 +1,10 @@
+# Figure 9 and Section 7.9: the larger corpora at Recall@100 >= 0.95, every bar's configuration and setting as the paper measured it (see README.md next to this file; script/sh/figure9.sh runs them). paper_qps: median throughput over three rotated repeats (PLAID: its best of three, as the paper); paper_gib: largest peak PSS of the setting alone in a fresh process (the text's DRAM numbers).
+dataset	system	placement	config	plan_row
+wiki	mars	hybrid	hybrid	n56-k4000-c92 56 4000 0.92
+wiki	mars	ssd	ssd	n80-k2000-c95 80 2000 0.95
+wiki	chimera	ssd	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n56-k5000-s424 56 5000 424
+wiki	plaid	dram	8bit/T2-W24+share	c4t0.4n2304 4 0.4 2304
+msmarco2	mars	hybrid	hybrid	n48-k6400-c95 48 6400 0.95
+msmarco2	mars	ssd	ssd	n64-k4000-c92 64 4000 0.92
+msmarco2	chimera	ssd	ssd+full8+rabitq+dense+nopagemates+nofill+percore	n48-k8000-s700 48 8000 700
+msmarco2	plaid	ssd	8bit/T2-W24+share+mmap	c4t0.4n2560 4 0.4 2560

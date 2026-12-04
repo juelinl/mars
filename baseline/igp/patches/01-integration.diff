@@ -1,0 +1,2542 @@
+Data loading from our embedding files (script/data/dataset_io.py); no hard-coded home paths (CPPIOUtil.hpp); CMake finds the conda environment's Eigen; memory freed between quantization stages; the centroid HNSW graph uses M = 64 (upstream 32). The quantizer is unchanged.
+
+diff --git a/.gitignore b/.gitignore
+index 52016e1e..421ffebb 100644
+--- a/.gitignore
++++ b/.gitignore
+@@ -1,3 +1,6 @@
+-build/
+-/cmake-build-debug/
+-*.so
++build/
++/cmake-build-debug/
++*.so
++__pycache__/
++.idea/
++multi-vector-retrieval-data/
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index ae1e3be1..7db0f054 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -5,6 +5,19 @@ set(CMAKE_CXX_COMPILER "g++")
+ 
+ project(VectorSetSearch LANGUAGES CXX)
+ set(CMAKE_CXX_STANDARD 20)
++include(FetchContent)
++set(IGP_CPU_ARCH_FLAGS "-march=native" CACHE STRING "CPU architecture flags for IGP C/C++ targets")
++
++if (NOT DEFINED CONDA_ENV_PATH)
++    if (DEFINED ENV{CONDA_PREFIX} AND EXISTS "$ENV{CONDA_PREFIX}")
++        set(CONDA_ENV_PATH "$ENV{CONDA_PREFIX}")
++    else ()
++        set(CONDA_ENV_PATH "")
++    endif ()
++endif ()
++if (CONDA_ENV_PATH)
++    list(PREPEND CMAKE_PREFIX_PATH "${CONDA_ENV_PATH}")
++endif ()
+ 
+ string(ASCII 27 Esc)
+ set(ColourReset "${Esc}[m")
+@@ -14,29 +27,29 @@ if (CMAKE_BUILD_TYPE STREQUAL "Release")
+     set(USE_AVX512 ON)
+     if (CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+         message("${Green}Clang${ColourReset}")
+-        SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -Ofast -DNDEBUG -openmp -march=native -fpic -ftree-vectorize ${OpenMP_CXX_FLAGS}")
+-        add_definitions(-O3 -DNDEBUG -openmp -march=native -fpic -ftree-vectorize ${OpenMP_CXX_FLAGS})
++        SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -Ofast -DNDEBUG -openmp ${IGP_CPU_ARCH_FLAGS} -fpic -ftree-vectorize ${OpenMP_CXX_FLAGS}")
++        add_definitions(-O3 -DNDEBUG -openmp ${IGP_CPU_ARCH_FLAGS} -fpic -ftree-vectorize ${OpenMP_CXX_FLAGS})
+     elseif (CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+         message("${Green}GNU${ColourReset}")
+-        SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -Ofast -lrt -DNDEBUG -march=native -fpic -w -fopenmp -ftree-vectorize -ftree-vectorizer-verbose=0 ${OpenMP_CXX_FLAGS}")
+-        add_definitions(-O3 -lrt -DNDEBUG -march=native -fpic -w -fopenmp -ftree-vectorize -ftree-vectorizer-verbose=0 ${OpenMP_CXX_FLAGS})
++        SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -Ofast -lrt -DNDEBUG ${IGP_CPU_ARCH_FLAGS} -fpic -w -fopenmp -ftree-vectorize -ftree-vectorizer-verbose=0 ${OpenMP_CXX_FLAGS}")
++        add_definitions(-O3 -lrt -DNDEBUG ${IGP_CPU_ARCH_FLAGS} -fpic -w -fopenmp -ftree-vectorize -ftree-vectorizer-verbose=0 ${OpenMP_CXX_FLAGS})
+     elseif (CMAKE_CXX_COMPILER_ID STREQUAL "MSVC")
+         message("${Green}MSVC${ColourReset}")
+-        SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -Ofast -lrt -DNDEBUG -openmp -march=native -fpic -w -fopenmp -ftree-vectorize ${OpenMP_CXX_FLAGS}")
+-        add_definitions(-O3 -lrt -DNDEBUG -openmp -march=native -fpic -w -fopenmp -ftree-vectorize ${OpenMP_CXX_FLAGS})
++        SET(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -g -Ofast -lrt -DNDEBUG -openmp ${IGP_CPU_ARCH_FLAGS} -fpic -w -fopenmp -ftree-vectorize ${OpenMP_CXX_FLAGS}")
++        add_definitions(-O3 -lrt -DNDEBUG -openmp ${IGP_CPU_ARCH_FLAGS} -fpic -w -fopenmp -ftree-vectorize ${OpenMP_CXX_FLAGS})
+     else ()
+         message("${Green}Unknown compiler${ColourReset}")
+     endif ()
+ elseif (CMAKE_BUILD_TYPE STREQUAL "Debug")
+     set(USE_AVX512 OFF)
+     #    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0 -march=native -fsanitize=address -lasan ${OpenMP_CXX_FLAGS}")
+-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0 -march=native ${OpenMP_CXX_FLAGS}")
++    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0 ${IGP_CPU_ARCH_FLAGS} ${OpenMP_CXX_FLAGS}")
+     #    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -O0 -DUSE_AVX -mavx ${OpenMP_CXX_FLAGS}")
+     #    add_definitions(-DNDEBUG -march=native)
+     message("${Green}Debug mode${ColourReset}")
+ else ()
+     set(USE_AVX512 OFF)
+-    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -march=native ${OpenMP_CXX_FLAGS}")
++    set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${IGP_CPU_ARCH_FLAGS} ${OpenMP_CXX_FLAGS}")
+     message("${Green}Unknown mode${ColourReset}")
+ endif ()
+ 
+@@ -46,7 +59,9 @@ if (USE_AVX512)
+     # Set compiler options
+     if (NOT MSVC)
+         #  set(CMAKE_C_FLAGS "-O3 -ffast-math -march=native -mavx512f  -funroll-loops -fopenmp -g ${CMAKE_C_FLAGS}")
+-        set(CMAKE_C_FLAGS "-O3 -ffast-math -march=native -mavx512f -mavx512vl -mavx512bw -funroll-loops -fopenmp -g ${CMAKE_C_FLAGS}")
++        set(IGP_AVX512_FLAGS "-mavx512f -mavx512vl -mavx512bw -mfma")
++        set(CMAKE_C_FLAGS "-O3 -ffast-math ${IGP_CPU_ARCH_FLAGS} ${IGP_AVX512_FLAGS} -funroll-loops -fopenmp -g ${CMAKE_C_FLAGS}")
++        set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} ${IGP_AVX512_FLAGS}")
+ 
+     else ()
+         include("${CMAKE_CURRENT_LIST_DIR}/msvc_simd_isa.cmake")
+@@ -72,18 +87,42 @@ endif ()
+ 
+ set(CMAKE_MODULE_PATH ${PROJECT_SOURCE_DIR}/cmake)
+ find_package(OpenBLAS REQUIRED)
++set(EIGEN_INCLUDE_DIRS "")
++if (CONDA_ENV_PATH AND EXISTS "${CONDA_ENV_PATH}/include/eigen3")
++    list(APPEND EIGEN_INCLUDE_DIRS "${CONDA_ENV_PATH}/include/eigen3")
++endif ()
+ set(BUILD_BFLOAT16 ON)
+ 
+-set(spdlog_DIR /home/bianzheng/software/spdlog_install/usr/local/lib/cmake/spdlog)
+-find_package(spdlog REQUIRED)
+-
+-set(TBB_DIR /usr/lib/x86_64-linux-gnu/cmake/TBB)
+-find_package(TBB REQUIRED)
++if (NOT DEFINED spdlog_DIR AND DEFINED ENV{CONDA_PREFIX}
++        AND EXISTS "$ENV{CONDA_PREFIX}/lib/cmake/spdlog")
++    set(spdlog_DIR "$ENV{CONDA_PREFIX}/lib/cmake/spdlog")
++endif ()
++find_package(spdlog QUIET)
++if (NOT spdlog_FOUND)
++    FetchContent_Declare(
++            spdlog
++            URL https://github.com/gabime/spdlog/archive/refs/tags/v1.15.3.tar.gz
++    )
++    FetchContent_MakeAvailable(spdlog)
++endif ()
+ 
+ # Source dependencies
+ find_package(Python COMPONENTS Interpreter Development REQUIRED)
+-set(pybind11_DIR /home/bianzheng/software/pybind11_install/usr/local/share/cmake/pybind11)
+-find_package(pybind11)
++if (NOT DEFINED pybind11_DIR)
++    if (DEFINED ENV{CONDA_PREFIX} AND EXISTS "$ENV{CONDA_PREFIX}/share/cmake/pybind11")
++        set(pybind11_DIR "$ENV{CONDA_PREFIX}/share/cmake/pybind11")
++    elseif (DEFINED ENV{CONDA_PREFIX} AND EXISTS "$ENV{CONDA_PREFIX}/lib/cmake/pybind11")
++        set(pybind11_DIR "$ENV{CONDA_PREFIX}/lib/cmake/pybind11")
++    endif ()
++endif ()
++find_package(pybind11 QUIET)
++if (NOT pybind11_FOUND)
++    FetchContent_Declare(
++            pybind11
++            URL https://github.com/pybind/pybind11/archive/refs/tags/v2.13.6.tar.gz
++    )
++    FetchContent_MakeAvailable(pybind11)
++endif ()
+ 
+ set(ZLIB_LIBRARY /usr/lib/x86_64-linux-gnu/libz.so)
+ 
+@@ -97,11 +136,18 @@ include_directories(src)
+ 
+ find_package(OpenMP REQUIRED)
+ 
+-set(USE_CUDA ON)
++option(USE_CUDA "Build CUDA-enabled targets" ON)
+ 
+ if (USE_CUDA)
+     message("${Green}use CUDA${ColourReset}")
+ 
++    if (NOT DEFINED TBB_DIR AND CONDA_ENV_PATH AND EXISTS "${CONDA_ENV_PATH}/lib/cmake/TBB")
++        set(TBB_DIR "${CONDA_ENV_PATH}/lib/cmake/TBB")
++    elseif (NOT DEFINED TBB_DIR AND EXISTS "/usr/lib/x86_64-linux-gnu/cmake/TBB")
++        set(TBB_DIR "/usr/lib/x86_64-linux-gnu/cmake/TBB")
++    endif ()
++    find_package(TBB REQUIRED)
++
+     #    set(CMAKE_CUDA_STANDARD 20)
+     set(CMAKE_CUDA_STANDARD 17)
+     set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+@@ -118,41 +164,52 @@ if (USE_CUDA)
+         add_definitions(-DOLD_GPU)
+     endif ()
+ 
+-    find_package(CUDAToolkit)
+-    set(CMAKE_CUDA_COMPILER /usr/local/cuda-12.2/bin/nvcc)
++    if (NOT DEFINED CUDAToolkit_ROOT AND CONDA_ENV_PATH AND EXISTS "${CONDA_ENV_PATH}/bin/nvcc")
++        set(CUDAToolkit_ROOT "${CONDA_ENV_PATH}" CACHE PATH "CUDA toolkit root" FORCE)
++    endif ()
++    if (NOT DEFINED CMAKE_CUDA_COMPILER AND CONDA_ENV_PATH AND EXISTS "${CONDA_ENV_PATH}/bin/nvcc")
++        set(CMAKE_CUDA_COMPILER "${CONDA_ENV_PATH}/bin/nvcc" CACHE FILEPATH "CUDA compiler" FORCE)
++    endif ()
++
++    find_package(CUDAToolkit REQUIRED)
+ 
+     # when finding nvcc cannot compile even a simple program, set CMAKE_CUDA_ARCHITECTURES to different values
+     #        set(CMAKE_CUDA_ARCHITECTURES 86)
+-    set(CMAKE_CUDA_ARCHITECTURES 52)
++    if (NOT DEFINED CMAKE_CUDA_ARCHITECTURES)
++        set(CMAKE_CUDA_ARCHITECTURES 52)
++    endif ()
+     #        set(CMAKE_CUDA_ARCHITECTURES 35;50;72;86)
+ 
+     enable_language(CUDA)
+     #    find_package(CUDA)
++    if (CONDA_ENV_PATH)
++        set(rmm_DIR "${CONDA_ENV_PATH}/lib/cmake/rmm")
++        set(nvtx3_DIR "${CONDA_ENV_PATH}/lib/cmake/nvtx3")
++        set(cuco_DIR "${CONDA_ENV_PATH}/lib/cmake/cuco")
++        set(rapids_logger_DIR "${CONDA_ENV_PATH}/lib/cmake/rapids_logger")
++        set(raft_DIR "${CONDA_ENV_PATH}/lib/cmake/raft")
++        set(hnswlib_DIR "${CONDA_ENV_PATH}/lib/cmake/hnswlib")
++    endif ()
++    find_package(raft REQUIRED)
++    find_package(cuvs REQUIRED)
+ 
+-    set(CONDA_ENV_PATH /home/bianzheng/software/anaconda3/envs/billion_MVR)
+-
+-    set(Thrust_DIR /home/bianzheng/software/thrust/thrust/cmake)
+-    set(libcudacxx_DIR /home/bianzheng/software/libcudacxx/lib/cmake/libcudacxx)
+-    set(CUB_DIR /home/bianzheng/software/cub/cub/cmake)
+-    set(rmm_DIR "${CONDA_ENV_PATH}/lib/cmake/rmm")
+-    set(nvtx3_DIR "${CONDA_ENV_PATH}/lib/cmake/nvtx3")
+-    set(cuco_DIR "${CONDA_ENV_PATH}/lib/cmake/cuco")
+-    set(rapids_logger_DIR "${CONDA_ENV_PATH}/lib/cmake/rapids_logger")
+-
+-    set(raft_DIR "${CONDA_ENV_PATH}/lib/cmake/raft")
+-    #    set(raft_INCLUDE_DIR "${CONDA_ENV_PATH}/lib/include")
+-    #    find_package(rmm REQUIRED HINTS "${CONDA_ENV_PATH}/lib/cmake/rmm")
+-    find_package(raft REQUIRED HINTS "${CONDA_ENV_PATH}/lib/cmake/raft")
+-
+-    set(hnswlib_DIR "${CONDA_ENV_PATH}/lib/cmake/hnswlib")
+-    find_package(cuvs REQUIRED HINTS "${CONDA_ENV_PATH}/lib/cmake/cuvs")
++    set(CUDA_ENV_INCLUDE_DIRS "")
++    if (CONDA_ENV_PATH AND EXISTS "${CONDA_ENV_PATH}/include/rapids")
++        list(APPEND CUDA_ENV_INCLUDE_DIRS "${CONDA_ENV_PATH}/include/rapids")
++    endif ()
++    if (CONDA_ENV_PATH AND EXISTS "${CONDA_ENV_PATH}/targets/x86_64-linux/include")
++        list(APPEND CUDA_ENV_INCLUDE_DIRS "${CONDA_ENV_PATH}/targets/x86_64-linux/include")
++    endif ()
++    if (CONDA_ENV_PATH AND EXISTS "${CONDA_ENV_PATH}/include")
++        list(APPEND CUDA_ENV_INCLUDE_DIRS "${CONDA_ENV_PATH}/include")
++    endif ()
+ 
+     set_source_files_properties(src/app/build_index/GPGPUBuildIndexPackGPU.cpp PROPERTIES LANGUAGE CUDA)
+     pybind11_add_module(GPGPUBuildIndexPackGPU src/app/build_index/GPGPUBuildIndexPackGPU.cpp)
+     #    target_include_directories(GPGPUBuildIndexPackGPU PRIVATE /home/bianzheng/software/anaconda3/envs/sim_search/include/python3.8)
+     #    target_include_directories(GPGPUBuildIndexPackGPU PRIVATE /usr/include/python3.10/include)
+-    target_link_libraries(GPGPUBuildIndexPackGPU PRIVATE OpenMP::OpenMP_CXX cublas spdlog::spdlog ${OpenBLAS_LIB})
+-    target_include_directories(GPGPUBuildIndexPackGPU PRIVATE ${OpenBLAS_INCLUDE_DIR})
++    target_link_libraries(GPGPUBuildIndexPackGPU PRIVATE OpenMP::OpenMP_CXX CUDA::cublas spdlog::spdlog ${OpenBLAS_LIB})
++    target_include_directories(GPGPUBuildIndexPackGPU PRIVATE ${CUDA_ENV_INCLUDE_DIRS} ${OpenBLAS_INCLUDE_DIR} ${EIGEN_INCLUDE_DIRS})
+     set_target_properties(GPGPUBuildIndexPackGPU PROPERTIES POSITION_INDEPENDENT_CODE ON)
+     set_property(TARGET GPGPUBuildIndexPackGPU PROPERTY CXX_STANDARD "17")
+     set_property(TARGET GPGPUBuildIndexPackGPU PROPERTY CXX_STANDARD_REQUIRED ON)
+@@ -167,8 +224,8 @@ if (USE_CUDA)
+     pybind11_add_module(BruteForceProgressive src/app/BruteForceProgressive.cpp)
+     #    target_include_directories(BruteForceProgressive PRIVATE /home/bianzheng/software/anaconda3/envs/sim_search/include/python3.8)
+     #    target_include_directories(BruteForceProgressive PRIVATE /usr/include/python3.10/include)
+-    target_link_libraries(BruteForceProgressive PRIVATE OpenMP::OpenMP_CXX cublas spdlog::spdlog ${OpenBLAS_LIB})
+-    target_include_directories(BruteForceProgressive PRIVATE ${OpenBLAS_INCLUDE_DIR})
++    target_link_libraries(BruteForceProgressive PRIVATE OpenMP::OpenMP_CXX CUDA::cublas spdlog::spdlog ${OpenBLAS_LIB})
++    target_include_directories(BruteForceProgressive PRIVATE ${CUDA_ENV_INCLUDE_DIRS} ${OpenBLAS_INCLUDE_DIR} ${EIGEN_INCLUDE_DIRS})
+     set_target_properties(BruteForceProgressive PROPERTIES POSITION_INDEPENDENT_CODE ON)
+     set_property(TARGET BruteForceProgressive PROPERTY CXX_STANDARD "17")
+     set_property(TARGET BruteForceProgressive PROPERTY CXX_STANDARD_REQUIRED ON)
+@@ -183,8 +240,17 @@ if (USE_CUDA)
+     add_executable(IGPGPUPP src/app/IGPGPUPP.cpp)
+     #    target_include_directories(IGPGPUPP PRIVATE /home/bianzheng/software/anaconda3/envs/sim_search/include/python3.8)
+     #    target_include_directories(IGPGPUPP PRIVATE /usr/include/python3.10/include)
+-    target_link_libraries(IGPGPUPP PRIVATE cnpy OpenMP::OpenMP_CXX cublas spdlog::spdlog ${OpenBLAS_LIB} cublasLt TBB::tbb)
+-    target_include_directories(IGPGPUPP PRIVATE ${OpenBLAS_INCLUDE_DIR} "${CONDA_ENV_PATH}/include")
++    target_link_libraries(IGPGPUPP PRIVATE
++            cnpy
++            OpenMP::OpenMP_CXX
++            CUDA::cublas
++            CUDA::cublasLt
++            spdlog::spdlog
++            ${OpenBLAS_LIB}
++            TBB::tbb
++            raft::raft
++            rmm::rmm)
++    target_include_directories(IGPGPUPP PRIVATE ${CUDA_ENV_INCLUDE_DIRS} ${OpenBLAS_INCLUDE_DIR} ${EIGEN_INCLUDE_DIRS})
+     set_target_properties(IGPGPUPP PROPERTIES CXX_STANDARD 17
+             CXX_STANDARD_REQUIRED ON
+             CUDA_STANDARD 17
+@@ -201,15 +267,15 @@ else () # not use cuda
+ 
+     pybind11_add_module(BruteForceProgressive src/app/BruteForceProgressive.cpp)
+     target_link_libraries(BruteForceProgressive PRIVATE OpenMP::OpenMP_CXX spdlog::spdlog ${OpenBLAS_LIB})
+-    target_include_directories(BruteForceProgressive PRIVATE ${OpenBLAS_INCLUDE_DIR})
++    target_include_directories(BruteForceProgressive PRIVATE ${OpenBLAS_INCLUDE_DIR} ${EIGEN_INCLUDE_DIRS})
+ 
+ endif ()
+ 
+ 
+ pybind11_add_module(BruteForce src/app/BruteForce.cpp)
+ target_link_libraries(BruteForce PRIVATE OpenMP::OpenMP_CXX spdlog::spdlog ${OpenBLAS_LIB})
+-target_include_directories(BruteForce PRIVATE ${OpenBLAS_INCLUDE_DIR})
++target_include_directories(BruteForce PRIVATE ${OpenBLAS_INCLUDE_DIR} ${EIGEN_INCLUDE_DIRS})
+ 
+ pybind11_add_module(IGP src/app/IGP.cpp)
+ target_link_libraries(IGP PRIVATE OpenMP::OpenMP_CXX spdlog::spdlog ${OpenBLAS_LIB})
+-target_include_directories(IGP PRIVATE ${OpenBLAS_INCLUDE_DIR})
++target_include_directories(IGP PRIVATE ${OpenBLAS_INCLUDE_DIR} ${EIGEN_INCLUDE_DIRS})
+diff --git a/README.md b/README.md
+index f19d7d56..bdc51334 100644
+--- a/README.md
++++ b/README.md
+@@ -1,65 +1,65 @@
+-# Multi-Vector Retrieval
+-
+-## Introduction
+-
+-This repository shows the implementation of `IGP: Efficient Multi-Vector Retrieval via Proximity Graph Index` and `GIGP+: A GPU-based Solution for Multi-Vector Retrieval`, a CPU-based and GPU-based multi-vector retrieval solution based on ColBERT.
+-
+-## How to build and run
+-
+-Note that the python version must be 3.8
+-
+-1. download the ColBERT pretrain model in https://downloads.cs.stanford.edu/nlp/data/colbert/colbertv2/colbertv2.0.tar.gz
+-2. decompress the ColBERT model and move it into the file `{project_file}/multi-vector-retrieval-data/RawData/colbert-pretrain`
+-3. `mv {project_file}/multi-vector-retrieval-data /home/{username}/Dataset/multi-vector-retrieval`
+-4. set username in the following scripts described
+-
+-Note that you should move the project path as `/home/{username}/`
+-
+-Install the necessary library when the system reports an error
+-
+-## Important scripts
+-
+-- `script/data/build_index.py`, build the index of plaid, it also generates the embedding
+-- `script/data/build_index_by_sample.py`, if you want to test the program in a small dataset, use this one
+-- `script/evaluation/eval_igp.py`, implementation of IGP. This implementation uses the single-threaded version from the GIGP+ paper, which is faster than the original IGP implementation while producing identical results.
+-- `script/evaluation/eval_igp_gpu_pp.py`, implementation of GIGP+
+-
+-## Parameter description
+-
+-- `n_probe` stands for $\phi_{pb}$ in the paper
+-- `probe_topk` stands for $\phi_{ref}$ in the paper
+-
+-## Some tips for library installation:
+-
+-1. pybind: build file, then make install
+-
+-2. eigen: sudo apt install libeigen3-dev
+-
+-3. to install spdlog, you should install the spdlog-1.11.0
+-   when build and install, run `cmake -DCMAKE_POSITION_INDEPENDENT_CODE=ON .. && make -j` to build the spdlog
+-
+-4. when encountering the error: no CUDA runtime found, using CUDA_HOME = 'xxxx'
+-
+-It may because of the incompatible version between CUDA and pytorch, the correct answer is to reinstall the pytorch and not do anything for the CUDA
+-A command that has worked before:
+-pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
+-
+-5. When using the colbert to connect to huggingface. If it report the error show that huggingface cannot connect, then please add the proxy for downloading.
+-   The detail is to add the proxy configuration at the line 'loadedConfig  = AutoConfig.from_pretrained(name_or_path)' in ColBERT/colbert/modeling/hf_colbert.py
+-   You can learn how to use the proxychains for climbing the "wall"
+-
+-6. to let PLAID run in the CPU, you can set the following
+-
+-os.environ["CUDA_VISIBLE_DEVICES"] = ""
+-
+-export CUDA_VISIBLE_DEVICES=""
+-
+-in bash, setting CUDA_VISIBLE_DEVICES=0 to enable
+-
+-export CUDA_VISIBLE_DEVICES="0"
+-
+-7. For Colbert, when want to use GPU for build index / retrieval, set total_visible_gpus in ColBERT/colbert/infra/config/settings, the total_visible_gpus variable
+-
+-cmake -DCMAKE_BUILD_TYPE=Debug ..
+-
+-8. if you find the error `AttributeError: module 'faiss' has no attribute 'StandardGpuResources'`, or find the error about the matrix multiplication for calling the openblas, then you need to uninstall faiss-gpu in pip version and install the faiss-gpu using conda command, `pip install faiss-gpu-cu12`
++# Multi-Vector Retrieval
++
++## Introduction
++
++This repository shows the implementation of `IGP: Efficient Multi-Vector Retrieval via Proximity Graph Index` and `GIGP+: A GPU-based Solution for Multi-Vector Retrieval`, a CPU-based and GPU-based multi-vector retrieval solution based on ColBERT.
++
++## How to build and run
++
++Note that the python version must be 3.8
++
++1. download the ColBERT pretrain model in https://downloads.cs.stanford.edu/nlp/data/colbert/colbertv2/colbertv2.0.tar.gz
++2. decompress the ColBERT model and move it into the file `{project_file}/multi-vector-retrieval-data/RawData/colbert-pretrain`
++3. `mv {project_file}/multi-vector-retrieval-data /home/{username}/Dataset/multi-vector-retrieval`
++4. set username in the following scripts described
++
++Note that you should move the project path as `/home/{username}/`
++
++Install the necessary library when the system reports an error
++
++## Important scripts
++
++- `data_curation/igp/build_index.py`, build the index of plaid, it also generates the embedding
++- `IGP/script/data/build_index_by_sample.py`, if you want to test the program in a small dataset, use this one
++- `IGP/script/evaluation/eval_igp.py`, implementation of IGP. This implementation uses the single-threaded version from the GIGP+ paper, which is faster than the original IGP implementation while producing identical results.
++- `IGP/script/evaluation/eval_igp_gpu_pp.py`, implementation of GIGP+
++
++## Parameter description
++
++- `n_probe` stands for $\phi_{pb}$ in the paper
++- `probe_topk` stands for $\phi_{ref}$ in the paper
++
++## Some tips for library installation:
++
++1. pybind: build file, then make install
++
++2. eigen: sudo apt install libeigen3-dev
++
++3. to install spdlog, you should install the spdlog-1.11.0
++   when build and install, run `cmake -DCMAKE_POSITION_INDEPENDENT_CODE=ON .. && make -j` to build the spdlog
++
++4. when encountering the error: no CUDA runtime found, using CUDA_HOME = 'xxxx'
++
++It may because of the incompatible version between CUDA and pytorch, the correct answer is to reinstall the pytorch and not do anything for the CUDA
++A command that has worked before:
++pip3 install torch torchvision torchaudio --index-url https://download.pytorch.org/whl/cu118
++
++5. When using the colbert to connect to huggingface. If it report the error show that huggingface cannot connect, then please add the proxy for downloading.
++   The detail is to add the proxy configuration at the line 'loadedConfig  = AutoConfig.from_pretrained(name_or_path)' in ColBERT/colbert/modeling/hf_colbert.py
++   You can learn how to use the proxychains for climbing the "wall"
++
++6. to let PLAID run in the CPU, you can set the following
++
++os.environ["CUDA_VISIBLE_DEVICES"] = ""
++
++export CUDA_VISIBLE_DEVICES=""
++
++in bash, setting CUDA_VISIBLE_DEVICES=0 to enable
++
++export CUDA_VISIBLE_DEVICES="0"
++
++7. For Colbert, when want to use GPU for build index / retrieval, set total_visible_gpus in ColBERT/colbert/infra/config/settings, the total_visible_gpus variable
++
++cmake -DCMAKE_BUILD_TYPE=Debug ..
++
++8. if you find the error `AttributeError: module 'faiss' has no attribute 'StandardGpuResources'`, or find the error about the matrix multiplication for calling the openblas, then you need to uninstall faiss-gpu in pip version and install the faiss-gpu using conda command, `pip install faiss-gpu-cu12`
+diff --git a/script/data/dataset_io.py b/script/data/dataset_io.py
+new file mode 100644
+index 00000000..f905f42c
+--- /dev/null
++++ b/script/data/dataset_io.py
+@@ -0,0 +1,279 @@
++from __future__ import annotations
++
++import os
++from pathlib import Path
++from typing import Iterator, Tuple
++
++import numpy as np
++
++
++def project_root() -> Path:
++    return Path(__file__).resolve().parents[2]
++
++
++def local_data_root() -> Path:
++    return Path(os.environ.get("IGP_LOCAL_DATA_ROOT", project_root() / "multi-vector-retrieval-data"))
++
++
++def external_binary_root() -> Path:
++    default_root = project_root().parent / "dataset"
++    return Path(os.environ.get("GPU_MVR_DATASET_ROOT", default_root))
++
++
++def embedding_dir(dataset: str) -> Path:
++    return local_data_root() / "Embedding" / dataset
++
++
++def index_dir(dataset: str) -> Path:
++    return local_data_root() / "Index" / dataset
++
++
++def rawdata_dir(dataset: str) -> Path:
++    legacy_raw = local_data_root() / "RawData" / dataset
++    if legacy_raw.exists():
++        return legacy_raw
++    return external_binary_root() / dataset / "raw"
++
++
++def result_answer_dir() -> Path:
++    return local_data_root() / "Result" / "answer"
++
++
++def result_performance_dir() -> Path:
++    return local_data_root() / "Result" / "performance"
++
++
++def result_single_query_dir() -> Path:
++    return local_data_root() / "Result" / "single_query_performance"
++
++
++def ensure_runtime_layout(dataset: str) -> None:
++    embedding_dir(dataset).mkdir(parents=True, exist_ok=True)
++    index_dir(dataset).mkdir(parents=True, exist_ok=True)
++    result_answer_dir().mkdir(parents=True, exist_ok=True)
++    result_performance_dir().mkdir(parents=True, exist_ok=True)
++    result_single_query_dir().mkdir(parents=True, exist_ok=True)
++
++
++def _legacy_doclens_path(dataset: str) -> Path:
++    return embedding_dir(dataset) / "doclens.npy"
++
++
++def _legacy_query_path(dataset: str) -> Path:
++    return embedding_dir(dataset) / "query_embedding.npy"
++
++
++def _legacy_base_embedding_dir(dataset: str) -> Path:
++    return embedding_dir(dataset) / "base_embedding"
++
++
++def _binary_raw_dir(dataset: str) -> Path:
++    return external_binary_root() / dataset / "raw"
++
++
++def _binary_doclens_path(dataset: str) -> Path:
++    return _binary_raw_dir(dataset) / "doclens.bin"
++
++
++def _binary_query_path(dataset: str) -> Path:
++    return _binary_raw_dir(dataset) / "query.bin"
++
++
++def _binary_data_path(dataset: str) -> Path:
++    return _binary_raw_dir(dataset) / "data.bin"
++
++
++def dataset_mode(dataset: str) -> str:
++    forced_mode = os.environ.get("IGP_DATA_MODE", "auto").strip().lower()
++    if forced_mode not in {"auto", "legacy", "binary"}:
++        raise ValueError(f"unsupported IGP_DATA_MODE={forced_mode}")
++
++    legacy_ready = _legacy_doclens_path(dataset).exists()
++    binary_ready = _binary_doclens_path(dataset).exists() and _binary_data_path(dataset).exists()
++
++    if forced_mode == "legacy":
++        if not legacy_ready:
++            raise FileNotFoundError(f"legacy dataset layout not found for {dataset}")
++        return "legacy"
++    if forced_mode == "binary":
++        if not binary_ready:
++            raise FileNotFoundError(f"binary dataset layout not found for {dataset}")
++        return "binary"
++
++    if binary_ready:
++        return "binary"
++    if legacy_ready:
++        return "legacy"
++    raise FileNotFoundError(
++        f"could not resolve dataset layout for {dataset}: "
++        f"missing both legacy and binary inputs"
++    )
++
++
++def load_doclens(username: str, dataset: str) -> np.ndarray:
++    del username
++    mode = dataset_mode(dataset)
++    if mode == "legacy":
++        return np.load(_legacy_doclens_path(dataset)).astype(np.uint32)
++
++    path = _binary_doclens_path(dataset)
++    with open(path, "rb") as handle:
++        count = np.fromfile(handle, dtype=np.int32, count=1)
++        if len(count) != 1:
++            raise ValueError(f"failed to read doc count from {path}")
++        doclens = np.fromfile(handle, dtype=np.int32, count=int(count[0]))
++    if len(doclens) != int(count[0]):
++        raise ValueError(f"failed to read full doclens payload from {path}")
++    return doclens.astype(np.uint32)
++
++
++def load_query_embeddings(username: str, dataset: str) -> np.ndarray:
++    del username
++    mode = dataset_mode(dataset)
++    if mode == "legacy" and _legacy_query_path(dataset).exists():
++        return np.load(_legacy_query_path(dataset)).astype(np.float32)
++
++    path = _binary_query_path(dataset)
++    with open(path, "rb") as handle:
++        header = np.fromfile(handle, dtype=np.int32, count=3)
++        if len(header) != 3:
++            raise ValueError(f"failed to read query header from {path}")
++        num_q, q_doclen, dim = [int(v) for v in header]
++        query = np.fromfile(handle, dtype=np.float32, count=num_q * q_doclen * dim)
++    if query.size != num_q * q_doclen * dim:
++        raise ValueError(f"failed to read full query payload from {path}")
++    return query.reshape(num_q, q_doclen, dim)
++
++
++def load_query_ids(username: str, dataset: str, num_queries: int) -> np.ndarray:
++    del username
++    path = rawdata_dir(dataset) / "document" / "queries.dev.tsv"
++    if path.exists():
++        query_ids = []
++        with open(path, "r", encoding="utf-8") as handle:
++            for line in handle:
++                arr = line.split("\t", 1)
++                query_ids.append(int(arr[0]))
++        if len(query_ids) != num_queries:
++            raise ValueError(
++                f"query id count mismatch for {dataset}: "
++                f"{len(query_ids)} ids vs {num_queries} query embeddings"
++            )
++        return np.array(query_ids, dtype=np.uint32)
++    return np.arange(num_queries, dtype=np.uint32)
++
++
++def load_all_embeddings(username: str, dataset: str) -> np.ndarray:
++    del username
++    mode = dataset_mode(dataset)
++    if mode == "legacy":
++        chunks = []
++        for _, embs in iter_embedding_chunks("", dataset):
++            chunks.append(embs)
++        if not chunks:
++            raise ValueError(f"no embedding chunks found for {dataset}")
++        return np.concatenate(chunks, axis=0)
++
++    path = _binary_data_path(dataset)
++    with open(path, "rb") as handle:
++        header = np.fromfile(handle, dtype=np.int32, count=2)
++        if len(header) != 2:
++            raise ValueError(f"failed to read embedding header from {path}")
++        n_vec, dim = [int(v) for v in header]
++        embs = np.fromfile(handle, dtype=np.float32, count=n_vec * dim)
++    if embs.size != n_vec * dim:
++        raise ValueError(f"failed to read full embedding payload from {path}")
++    return embs.reshape(n_vec, dim)
++
++
++def load_embedding_memmap(username: str, dataset: str) -> np.ndarray:
++    del username
++    mode = dataset_mode(dataset)
++    if mode == "legacy":
++        raise ValueError("legacy layout does not expose a single embedding memmap")
++
++    data_path = _binary_data_path(dataset)
++    with open(data_path, "rb") as handle:
++        header = np.fromfile(handle, dtype=np.int32, count=2)
++        if len(header) != 2:
++            raise ValueError(f"failed to read embedding header from {data_path}")
++        n_vec, dim = [int(v) for v in header]
++
++    return np.memmap(data_path, dtype=np.float32, mode="r", offset=8, shape=(n_vec, dim))
++
++
++def embedding_dim(username: str, dataset: str) -> int:
++    del username
++    mode = dataset_mode(dataset)
++    if mode == "legacy":
++        first_chunk = _legacy_base_embedding_dir(dataset) / "encoding0_float32.npy"
++        return int(np.load(first_chunk, mmap_mode="r").shape[1])
++
++    path = _binary_data_path(dataset)
++    with open(path, "rb") as handle:
++        header = np.fromfile(handle, dtype=np.int32, count=2)
++    if len(header) != 2:
++        raise ValueError(f"failed to read embedding header from {path}")
++    return int(header[1])
++
++
++def n_items(username: str, dataset: str) -> int:
++    return int(load_doclens(username, dataset).shape[0])
++
++
++def _legacy_chunk_files(dataset: str) -> list[Tuple[Path, Path]]:
++    base_dir = _legacy_base_embedding_dir(dataset)
++    files = []
++    chunk_id = 0
++    while True:
++        doclens_path = base_dir / f"doclens{chunk_id}.npy"
++        embs_path = base_dir / f"encoding{chunk_id}_float32.npy"
++        if not doclens_path.exists() or not embs_path.exists():
++            break
++        files.append((doclens_path, embs_path))
++        chunk_id += 1
++    return files
++
++
++def iter_embedding_chunks(username: str, dataset: str) -> Iterator[Tuple[np.ndarray, np.ndarray]]:
++    del username
++    mode = dataset_mode(dataset)
++    if mode == "legacy":
++        for doclens_path, embs_path in _legacy_chunk_files(dataset):
++            yield (
++                np.load(doclens_path).astype(np.uint32),
++                np.load(embs_path).astype(np.float32),
++            )
++        return
++
++    doclens = load_doclens("", dataset)
++    data_path = _binary_data_path(dataset)
++    with open(data_path, "rb") as handle:
++        header = np.fromfile(handle, dtype=np.int32, count=2)
++        if len(header) != 2:
++            raise ValueError(f"failed to read embedding header from {data_path}")
++        n_vec, dim = [int(v) for v in header]
++
++    mmap = np.memmap(data_path, dtype=np.float32, mode="r", offset=8, shape=(n_vec, dim))
++    max_tokens_per_chunk = int(os.environ.get("IGP_BINARY_MAX_TOKENS_PER_CHUNK", "262144"))
++    start_doc = 0
++    start_vec = 0
++    n_doc = int(doclens.shape[0])
++    while start_doc < n_doc:
++        total_tokens = 0
++        end_doc = start_doc
++        while end_doc < n_doc:
++            next_tokens = int(doclens[end_doc])
++            if total_tokens > 0 and total_tokens + next_tokens > max_tokens_per_chunk:
++                break
++            total_tokens += next_tokens
++            end_doc += 1
++        chunk_doclens = doclens[start_doc:end_doc].astype(np.uint32, copy=True)
++        chunk_embs = np.array(mmap[start_vec:start_vec + total_tokens], dtype=np.float32, copy=True)
++        yield chunk_doclens, chunk_embs
++        start_doc = end_doc
++        start_vec += total_tokens
++
++
++def groundtruth_tsv_path(dataset: str, topk: int) -> Path:
++    return embedding_dir(dataset) / f"{dataset}-groundtruth-top{topk}--.tsv"
+diff --git a/script/data/groundtruth.py b/script/data/groundtruth.py
+index 38c14bc4..4a964ce4 100644
+--- a/script/data/groundtruth.py
++++ b/script/data/groundtruth.py
+@@ -10,7 +10,7 @@ import sys
+ FILE_ABS_PATH = os.path.dirname(__file__)
+ ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir)
+ sys.path.append(ROOT_PATH)
+-from script.data import util
++from script.data import dataset_io, util
+ 
+ 
+ def merge_result(final_distance_l: np.ndarray, final_id_l: np.ndarray,
+@@ -39,11 +39,8 @@ def merge_result(final_distance_l: np.ndarray, final_id_l: np.ndarray,
+ 
+ def gnd_cpp(username: str, dataset: str, topk_l: list, n_batch_read: int = 1,
+             compile_file: bool = True, module_name='BruteForceProgressive'):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-    query_l = np.load(os.path.join(embedding_dir, 'query_embedding.npy'))
+-
+-    base_embedding_dir = os.path.join(embedding_dir, 'base_embedding')
+-    vec_dim = np.load(os.path.join(base_embedding_dir, f'encoding0_float32.npy')).shape[1]
++    query_l = dataset_io.load_query_embeddings(username=username, dataset=dataset)
++    vec_dim = dataset_io.embedding_dim(username=username, dataset=dataset)
+ 
+     final_distance_l = [[]] * len(topk_l)
+     final_id_l = [[]] * len(topk_l)
+@@ -52,33 +49,25 @@ def gnd_cpp(username: str, dataset: str, topk_l: list, n_batch_read: int = 1,
+         util.compile_file(username=username, module_name=module_name, is_debug=False)
+     module = importlib.import_module(module_name)
+ 
+-    n_chunk = util.get_n_chunk(base_embedding_dir)
+-    print(f"n_chunk {n_chunk}")
+     index = module.DocRetrieval(query_l=query_l, vec_dim=vec_dim)
+     accu_itemID = 0
+-    for batchID, start_chunkID in enumerate(tqdm.trange(0, n_chunk, n_batch_read), 0):
+-        end_chunkID = min(start_chunkID + n_batch_read, n_chunk)
++    pending_chunks = []
++    for itemlen_l, item_vecs_l in dataset_io.iter_embedding_chunks(username=username, dataset=dataset):
++        pending_chunks.append((itemlen_l, item_vecs_l))
++        if len(pending_chunks) < n_batch_read:
++            continue
+ 
+         start_load_time = time.time()
+-        n_item_batch_chunk = 0
+-        itemlen_batch_l = []
+-        item_vecs_batch_l = []
+-        for chunkID in range(start_chunkID, end_chunkID, 1):
+-            # print(f"batch_chunkID {batchID} chunkID {chunkID}")
+-            itemlen_l = np.load(os.path.join(base_embedding_dir, f'doclens{chunkID}.npy'))
+-            itemlen_batch_l = np.append(itemlen_batch_l, itemlen_l)
+-
+-            item_vecs_l = np.load(os.path.join(base_embedding_dir, f'encoding{chunkID}_float32.npy'))
+-            item_vecs_batch_l = np.append(item_vecs_batch_l, item_vecs_l)
+-
+-            n_item_chunk = len(itemlen_l)
+-            n_item_batch_chunk += n_item_chunk
+-
+-        item_vecs_batch_l = np.array(item_vecs_batch_l).reshape(-1, vec_dim)
++        itemlen_batch_l = np.concatenate([chunk[0] for chunk in pending_chunks]).astype(np.uint32)
++        item_vecs_batch_l = np.concatenate([chunk[1] for chunk in pending_chunks], axis=0).reshape(-1, vec_dim)
++        n_item_batch_chunk = len(itemlen_batch_l)
+ 
+         item_l = [
+-            util.item_vecs_in_chunk(vecs_l=item_vecs_batch_l, itemlen_l=itemlen_batch_l, itemID=itemID_batch_chunk) for
+-            itemID_batch_chunk in range(n_item_batch_chunk)]
++            util.item_vecs_in_chunk(
++                vecs_l=item_vecs_batch_l,
++                itemlen_l=itemlen_batch_l,
++                itemID=itemID_batch_chunk) for itemID_batch_chunk in range(n_item_batch_chunk)
++        ]
+         end_load_time = time.time()
+         print("load embedding time {:.2f}s".format(end_load_time - start_load_time))
+ 
+@@ -104,6 +93,39 @@ def gnd_cpp(username: str, dataset: str, topk_l: list, n_batch_read: int = 1,
+             final_distance_l[topk_i] = tmp_final_distance_l
+             final_id_l[topk_i] = tmp_final_id_l
+         accu_itemID += n_item_batch_chunk
++        pending_chunks = []
++
++    if pending_chunks:
++        start_load_time = time.time()
++        itemlen_batch_l = np.concatenate([chunk[0] for chunk in pending_chunks]).astype(np.uint32)
++        item_vecs_batch_l = np.concatenate([chunk[1] for chunk in pending_chunks], axis=0).reshape(-1, vec_dim)
++        n_item_batch_chunk = len(itemlen_batch_l)
++
++        item_l = [
++            util.item_vecs_in_chunk(
++                vecs_l=item_vecs_batch_l,
++                itemlen_l=itemlen_batch_l,
++                itemID=itemID_batch_chunk) for itemID_batch_chunk in range(n_item_batch_chunk)
++        ]
++        end_load_time = time.time()
++        print("load embedding time {:.2f}s".format(end_load_time - start_load_time))
++
++        assert vec_dim == item_l[0].shape[1]
++        itemID_l = np.arange(accu_itemID, accu_itemID + len(item_l))
++        index.computeScore(item_l=item_l, itemID_l=itemID_l)
++
++        del item_l
++
++        for topk_i, topk in enumerate(topk_l, 0):
++            distance_l, id_l = index.searchKNN(topk=topk)
++            tmp_final_distance_l, tmp_final_id_l = module.DocRetrieval.merge_result(
++                np.array(final_distance_l[topk_i]),
++                np.array(final_id_l[topk_i]),
++                distance_l,
++                id_l)
++            final_distance_l[topk_i] = tmp_final_distance_l
++            final_id_l[topk_i] = tmp_final_id_l
++        accu_itemID += n_item_batch_chunk
+     index.finish_compute()
+     del index, module
+     return final_distance_l, final_id_l
+@@ -130,7 +152,8 @@ def save_gnd_npy(gnd_dist_l: np.ndarray, gnd_id_l: np.ndarray, username: str, da
+     gnd_dist_l = gnd_dist_l.astype('float32')
+     gnd_id_l = gnd_id_l.astype('int32')
+ 
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
++    embedding_dir = dataset_io.embedding_dir(dataset)
++    embedding_dir.mkdir(parents=True, exist_ok=True)
+     np.save(os.path.join(embedding_dir, f'gnd_distance_top{topk}.npy'), gnd_dist_l)
+     np.save(os.path.join(embedding_dir, f'gnd_id_top{topk}.npy'), gnd_id_l)
+ 
+@@ -143,20 +166,13 @@ def save_gnd_tsv(gnd_dist_l: np.ndarray, gnd_id_l: np.ndarray, username: str, da
+     build_index_suffix = ''
+     retrieval_suffix = ''
+ 
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-    groundtruth_filename = os.path.join(embedding_dir, f'{dataset}-groundtruth-top{topk}-{build_index_suffix}-{retrieval_suffix}.tsv')
+-
+-    rawdata_path = f'/home/{username}/Dataset/multi-vector-retrieval/RawData'
+-    query_text_filename = os.path.join(rawdata_path, f'{dataset}/document/queries.dev.tsv')
+-    if os.path.isfile(query_text_filename):
+-        qID_l = []
+-        with open(query_text_filename, 'r', encoding='utf-8') as f:
+-            for line in f:
+-                query_text_l = line.split('\t')
+-                qID_l.append(int(query_text_l[0]))
+-            assert len(qID_l) == len(gnd_dist_l)
+-    else:
+-        qID_l = np.arange(len(gnd_dist_l))
++    embedding_dir = dataset_io.embedding_dir(dataset)
++    embedding_dir.mkdir(parents=True, exist_ok=True)
++    groundtruth_filename = os.path.join(
++        embedding_dir,
++        f'{dataset}-groundtruth-top{topk}-{build_index_suffix}-{retrieval_suffix}.tsv')
++
++    qID_l = dataset_io.load_query_ids(username=username, dataset=dataset, num_queries=len(gnd_dist_l))
+ 
+     with open(groundtruth_filename, 'w', encoding='utf-8') as f:
+         assert len(gnd_dist_l) == len(gnd_id_l) and len(gnd_dist_l) == len(gnd_rank_l)
+diff --git a/script/data/util.py b/script/data/util.py
+index 1f550c95..9caa0d7c 100644
+--- a/script/data/util.py
++++ b/script/data/util.py
+@@ -3,25 +3,58 @@ import os
+ from os import listdir
+ from os.path import isfile, join
+ import re
++import numpy as np
++
++from script.data import dataset_io
++
++
++CPU_ONLY_TARGETS = {"IGP", "BruteForce"}
++EXECUTABLE_TARGETS = {"IGPGPUPP"}
++
++
++def paper_n_centroid(n_vec: int) -> int:
++    return max(1, int(16 * np.sqrt(n_vec)))
++
++
++def _configure_build(build_path, build_type: str, use_cuda: bool):
++    os.makedirs(build_path, exist_ok=True)
++    source_root = dataset_io.project_root()
++    use_cuda_flag = "ON" if use_cuda else "OFF"
++    os.system(
++        f'cmake -S {source_root} -B {build_path} '
++        f'-DCMAKE_BUILD_TYPE={build_type} -DUSE_CUDA={use_cuda_flag}'
++    )
++
++
++def _copy_module_artifact(build_path, script_target_dir, module_name: str):
++    if module_name in EXECUTABLE_TARGETS:
++        return
++    module_glob = f'{module_name}.cpython-*.so'
++    os.system(f'cp {build_path}/{module_glob} {script_target_dir}/')
+ 
+ 
+ def compile_file(username: str, module_name: str, is_debug: bool = False, move_path='data'):
+-    build_path = f'/home/{username}/multi-vector-retrieval/build'
++    del username
++    build_path = dataset_io.project_root() / 'build'
+     build_type = 'Debug' if is_debug else 'Release'
+-    os.system(f'cd {build_path} && cmake -DCMAKE_BUILD_TYPE={build_type} ..')
+-    os.system(f'cd {build_path} && make -j')
+-    module_filename = os.path.join(build_path, f'{module_name}.cpython-38-x86_64-linux-gnu.so')
+-    os.system(f'cp {module_filename} /home/{username}/multi-vector-retrieval/script/{move_path}/')
++    script_target_dir = dataset_io.project_root() / 'script' / move_path
++    use_cuda = module_name not in CPU_ONLY_TARGETS
++    _configure_build(build_path=build_path, build_type=build_type, use_cuda=use_cuda)
++    os.system(f'cmake --build {build_path} --target {module_name} -j')
++    _copy_module_artifact(build_path=build_path, script_target_dir=script_target_dir, module_name=module_name)
+ 
+ 
+ def compile_file_batch_module(username: str, module_name_l: list, is_debug: bool = False, move_path='data'):
+-    build_path = f'/home/{username}/multi-vector-retrieval/build'
++    del username
++    build_path = dataset_io.project_root() / 'build'
+     build_type = 'Debug' if is_debug else 'Release'
+-    os.system(f'cd {build_path} && cmake -DCMAKE_BUILD_TYPE={build_type} ..')
+-    os.system(f'cd {build_path} && make -j')
++    script_target_dir = dataset_io.project_root() / 'script' / move_path
++    use_cuda = any(module_name not in CPU_ONLY_TARGETS for module_name in module_name_l)
++    _configure_build(build_path=build_path, build_type=build_type, use_cuda=use_cuda)
++    targets = " ".join(module_name_l)
++    os.system(f'cmake --build {build_path} --target {targets} -j')
+     for module_name in module_name_l:
+-        module_filename = os.path.join(build_path, f'{module_name}.cpython-38-x86_64-linux-gnu.so')
+-        os.system(f'cp {module_filename} /home/{username}/multi-vector-retrieval/script/{move_path}/')
++        _copy_module_artifact(build_path=build_path, script_target_dir=script_target_dir, module_name=module_name)
+ 
+ 
+ def item_vecs_in_chunk(vecs_l: np.ndarray, itemlen_l: np.ndarray, itemID: int):
+@@ -45,7 +78,7 @@ def get_n_chunk(base_dir: str):
+ 
+ 
+ def get_DEFAULT_SIZE(username: str, dataset: str):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}/'
+-    base_embedding_dir = os.path.join(embedding_dir, 'base_embedding')
+-    itemlen_l_chunk = np.load(os.path.join(base_embedding_dir, f'doclens{0}.npy'))
+-    return len(itemlen_l_chunk)
++    del username
++    for itemlen_l_chunk, _ in dataset_io.iter_embedding_chunks("", dataset):
++        return len(itemlen_l_chunk)
++    raise ValueError(f"no embedding chunks available for {dataset}")
+diff --git a/script/evaluation/eval_igp.py b/script/evaluation/eval_igp.py
+index 9ded2b5c..d47c3794 100644
+--- a/script/evaluation/eval_igp.py
++++ b/script/evaluation/eval_igp.py
+@@ -5,12 +5,12 @@ import sys
+ import time
+ import json
+ 
+-FILE_ABS_PATH = os.path.dirname(__file__)
+-ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir)
+-sys.path.append(ROOT_PATH)
+-from script.evaluation import performance_metric, evaluation_pipeline
+-from script.data import util
+-from script.evaluation.technique import vq_sq_pack
++FILE_ABS_PATH = os.path.dirname(__file__)
++ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir)
++sys.path.append(ROOT_PATH)
++from script.evaluation import performance_metric, evaluation_pipeline
++from script.data import dataset_io, util
++from script.evaluation.technique import vq_sq_pack
+ 
+ os.environ["OMP_PROC_BIND"] = "TRUE"
+ 
+@@ -49,20 +49,20 @@ def approximate_solution_retrieval(index: object, retrieval_config: dict, query_
+     return est_dist_l, est_id_l, retrieval_suffix, search_time_m, retrieval_time_ms_l
+ 
+ 
+-def approximate_solution_build_index(username: str, dataset: str,
+-                                     constructor_insert_item: dict, module: object,
+-                                     module_name: str,
+-                                     build_index_config: dict, build_index_suffix: str,
+-                                     save_index: bool):
+-    index = module.DocRetrieval(**constructor_insert_item)
+-    print(f"start insert item")
+-    start_time = time.time()
+-
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-    item_n_vec_l = np.load(os.path.join(embedding_dir, f'doclens.npy')).astype(np.uint32)
+-    n_vecs = np.sum(item_n_vec_l)
+-    n_centroid = build_index_config['n_centroid_f'](n_vecs)
+-    n_bit = build_index_config['n_bit']
++def approximate_solution_build_index(username: str, dataset: str,
++                                     constructor_insert_item: dict, module: object,
++                                     module_name: str,
++                                     build_index_config: dict, build_index_suffix: str,
++                                     save_index: bool):
++    dataset_io.ensure_runtime_layout(dataset)
++    index = module.DocRetrieval(**constructor_insert_item)
++    print(f"start insert item")
++    start_time = time.time()
++
++    item_n_vec_l = dataset_io.load_doclens(username=username, dataset=dataset).astype(np.uint32)
++    n_vecs = np.sum(item_n_vec_l)
++    n_centroid = build_index_config['n_centroid_f'](n_vecs)
++    n_bit = build_index_config['n_bit']
+ 
+     centroid_l, vq_code_l, weight_l, residual_code_l = vq_sq_pack.vq_sq_ivf(username=username, dataset=dataset,
+                                                                             module=module,
+@@ -77,13 +77,13 @@ def approximate_solution_build_index(username: str, dataset: str,
+     build_index_time_sec = end_time - start_time
+     print(f"insert time spend {build_index_time_sec:.3f}s")
+ 
+-    if save_index:
+-        index_path = f'/home/{username}/Dataset/multi-vector-retrieval/Index/{dataset}/{module_name}-{build_index_suffix}'
+-        if os.path.exists(index_path):
+-            print("index path exists, not save the index")
+-        else:
+-            print(f"save the index into {index_path}")
+-            os.makedirs(index_path, exist_ok=False)
++    if save_index:
++        index_path = dataset_io.index_dir(dataset) / f'{module_name}-{build_index_suffix}'
++        if os.path.exists(index_path):
++            print("index path exists, not save the index")
++        else:
++            print(f"save the index into {index_path}")
++            os.makedirs(index_path, exist_ok=False)
+             np.save(os.path.join(index_path, 'centroid_l.npy'), centroid_l)
+             np.save(os.path.join(index_path, 'vq_code_l.npy'), vq_code_l)
+             np.save(os.path.join(index_path, 'weight_l.npy'), weight_l)
+@@ -91,9 +91,9 @@ def approximate_solution_build_index(username: str, dataset: str,
+             with open(os.path.join(index_path, 'constructor_insert_item.json'), 'w') as f:
+                 json.dump(constructor_insert_item, f)
+ 
+-    result_performance_path = f'/home/{username}/Dataset/multi-vector-retrieval/Result/performance'
+-    build_index_performance_filename = os.path.join(result_performance_path,
+-                                                    f'{dataset}-build_index-{module_name}-{build_index_suffix}.json')
++    result_performance_path = str(dataset_io.result_performance_dir())
++    build_index_performance_filename = os.path.join(result_performance_path,
++                                                    f'{dataset}-build_index-{module_name}-{build_index_suffix}.json')
+     with open(build_index_performance_filename, 'w') as f:
+         json.dump({'build_index_time (s)': build_index_time_sec}, f)
+ 
+@@ -126,7 +126,7 @@ def grid_retrieval_parameter(grid_search_para: dict):
+ 
+ 
+ if __name__ == '__main__':
+-    # default value {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(16 * np.sqrt(x))))},
++    # default value {'n_centroid_f': util.paper_n_centroid},
+     config_l = {
+         'dbg': {
+             'username': 'zhengbian',
+@@ -135,11 +135,11 @@ if __name__ == '__main__':
+             'topk_l': [10, 100],
+             'is_debug': False,
+             'build_index_parameter_l': [
+-                # {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(8 * np.sqrt(x)))), 'n_bit': 2},
+-                {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(16 * np.sqrt(x)))), 'n_bit': 2},
+-                # {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(32 * np.sqrt(x)))), 'n_bit': 2},
+-                # {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(64 * np.sqrt(x)))), 'n_bit': 2},
+-                # {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(16 * np.sqrt(x)))), 'n_bit': 8},
++                # {'n_centroid_f': lambda x: int(8 * np.sqrt(x)), 'n_bit': 2},
++                {'n_centroid_f': util.paper_n_centroid, 'n_bit': 2},
++                # {'n_centroid_f': lambda x: int(32 * np.sqrt(x)), 'n_bit': 2},
++                # {'n_centroid_f': lambda x: int(64 * np.sqrt(x)), 'n_bit': 2},
++                # {'n_centroid_f': util.paper_n_centroid, 'n_bit': 8},
+             ],
+             'retrieval_parameter_l': [
+                 {'nprobe': 4, 'probe_topk': 200, 'n_thread': 48},
+@@ -178,7 +178,7 @@ if __name__ == '__main__':
+             'topk_l': [10],
+             'is_debug': True,
+             'build_index_parameter_l': [
+-                {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(16 * np.sqrt(x)))), 'n_bit': 2}],
++                {'n_centroid_f': util.paper_n_centroid, 'n_bit': 2}],
+             'retrieval_parameter_l': [
+                 # {'nprobe': 1, 'probe_topk': 20, 'n_thread': 5},
+                 # {'nprobe': 2, 'probe_topk': 20, 'n_thread': 5},
+@@ -218,14 +218,13 @@ if __name__ == '__main__':
+     save_index = True
+     move_path = 'evaluation'
+ 
+-    util.compile_file(username=username, module_name=module_name, is_debug=is_debug, move_path=move_path)
+-    for dataset in dataset_l:
+-        for build_index_config in build_index_parameter_l:
+-            embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-            vec_dim = 128
+-            n_item = np.load(os.path.join(embedding_dir, f'doclens.npy')).shape[0]
+-            item_n_vec_l = np.load(os.path.join(embedding_dir, f'doclens.npy')).astype(np.uint32)
+-            n_vecs = np.sum(item_n_vec_l)
++    util.compile_file(username=username, module_name=module_name, is_debug=is_debug, move_path=move_path)
++    for dataset in dataset_l:
++        for build_index_config in build_index_parameter_l:
++            vec_dim = dataset_io.embedding_dim(username=username, dataset=dataset)
++            item_n_vec_l = dataset_io.load_doclens(username=username, dataset=dataset).astype(np.uint32)
++            n_item = item_n_vec_l.shape[0]
++            n_vecs = np.sum(item_n_vec_l)
+ 
+             n_centroid = build_index_config['n_centroid_f'](n_vecs)
+             n_bit = build_index_config['n_bit']
+@@ -241,10 +240,10 @@ if __name__ == '__main__':
+                 module_name=module_name, compile_file=False,
+                 is_debug=is_debug, move_path=move_path)
+ 
+-            index_path = f'/home/{username}/Dataset/multi-vector-retrieval/Index/{dataset}/{module_name}-{build_index_suffix}'
+-            if os.path.exists(index_path):
+-                index = load_index(index_path=index_path, module=module,
+-                                   constructor_insert_item=constructor_insert_item)
++            index_path = dataset_io.index_dir(dataset) / f'{module_name}-{build_index_suffix}'
++            if os.path.exists(index_path):
++                index = load_index(index_path=index_path, module=module,
++                                   constructor_insert_item=constructor_insert_item)
+             else:
+                 index = approximate_solution_build_index(
+                     username=username, dataset=dataset,
+diff --git a/script/evaluation/eval_igp_gpu_pp.py b/script/evaluation/eval_igp_gpu_pp.py
+index fe3b3c92..e556e5c1 100644
+--- a/script/evaluation/eval_igp_gpu_pp.py
++++ b/script/evaluation/eval_igp_gpu_pp.py
+@@ -6,12 +6,23 @@ import time
+ import json
+ import pandas as pd
+ 
+-FILE_ABS_PATH = os.path.dirname(__file__)
+-ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir)
+-sys.path.append(ROOT_PATH)
+-from script.evaluation import evaluation_pipeline
+-from script.data import util
+-from script.evaluation.technique import vq_sq_pack
++FILE_ABS_PATH = os.path.dirname(__file__)
++ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir)
++sys.path.append(ROOT_PATH)
++from script.evaluation import evaluation_pipeline
++from script.data import dataset_io, util
++from script.evaluation.technique import vq_sq_pack
++
++
++def _build_binary(method_name: str) -> str:
++    return str(dataset_io.project_root() / 'build' / method_name)
++
++
++def _runtime_env_prefix() -> str:
++    return (
++        f"IGP_LOCAL_DATA_ROOT={dataset_io.local_data_root()} "
++        f"GPU_MVR_DATASET_ROOT={dataset_io.external_binary_root()}"
++    )
+ 
+ def resolve_performance_file(performance_single_result_fname: str):
+     with open(performance_single_result_fname) as f:
+@@ -51,13 +62,13 @@ def approximate_solution_retrieval(username: str, dataset: str,
+     #           f"-topk {topk} -nprobe {nprobe} -probe_topk {probe_topk}")
+     retrieval_suffix = f'nprobe_{nprobe}-probe_topk_{probe_topk}'
+     retrieval_suffix = f'{retrieval_suffix}-profile' if is_profile else retrieval_suffix
+-    performance_fname = f'/home/{username}/Dataset/multi-vector-retrieval/Result/answer/' \
+-                        f'{dataset}-{method_name}-performance-top{topk}-{build_index_suffix}-{retrieval_suffix}.tsv'
+-    performance_df = pd.read_csv(performance_fname, delimiter='\t')
+-
+-    performance_single_result_fname = f'/home/{username}/Dataset/multi-vector-retrieval/Result/answer/' \
+-                                      f'{dataset}-{method_name}-performance-top{topk}-{build_index_suffix}-{retrieval_suffix}.txt'
+-    single_result_m = resolve_performance_file(performance_single_result_fname=performance_single_result_fname)
++    performance_fname = str(dataset_io.result_answer_dir() / (
++        f'{dataset}-{method_name}-performance-top{topk}-{build_index_suffix}-{retrieval_suffix}.tsv'))
++    performance_df = pd.read_csv(performance_fname, delimiter='\t')
++
++    performance_single_result_fname = str(dataset_io.result_answer_dir() / (
++        f'{dataset}-{method_name}-performance-top{topk}-{build_index_suffix}-{retrieval_suffix}.txt'))
++    single_result_m = resolve_performance_file(performance_single_result_fname=performance_single_result_fname)
+ 
+     retrieval_time_batch_query_ms = single_result_m['batch_query_time(s)'] / single_result_m['n_query'] * 1e3
+     search_time_m = {
+@@ -74,23 +85,22 @@ def approximate_solution_retrieval(username: str, dataset: str,
+     return retrieval_suffix, search_time_m, retrieval_time_ms_l
+ 
+ 
+-def approximate_solution_build_index(username: str, dataset: str,
+-                                     module: object,
+-                                     method_name: str,
+-                                     build_index_config: dict, build_index_suffix: str):
+-    index_path = f'/home/{username}/Dataset/multi-vector-retrieval/Index/{dataset}/{method_name}-{build_index_suffix}'
+-    if os.path.exists(index_path):
+-        if not os.path.exists(os.path.join(index_path, 'ivf_group.index')):
+-            embedding_dir = os.path.expanduser(f'~/Dataset/multi-vector-retrieval/Embedding/{dataset}')
+-            item_n_vec_l = np.load(os.path.join(embedding_dir, f'doclens.npy')).astype(np.uint32)
+-            n_item = len(item_n_vec_l)
+-            n_vecs = np.sum(item_n_vec_l)
+-            n_centroid = build_index_config['n_centroid_f'](n_vecs)
+-
+-            index_path = os.path.expanduser(f'~/Dataset/multi-vector-retrieval/Index/{dataset}/{method_name}-{build_index_suffix}')
+-            vq_code_l = np.load(os.path.join(index_path, 'vq_code_l.npy')).astype(np.int32)
+-            ivf_index = module.IVFIndex(vq_code_l=vq_code_l, item_n_vec_l=item_n_vec_l,
+-                                        n_vec=n_vecs, n_item=n_item, n_centroid=n_centroid)
++def approximate_solution_build_index(username: str, dataset: str,
++                                     module: object,
++                                     method_name: str,
++                                     build_index_config: dict, build_index_suffix: str):
++    dataset_io.ensure_runtime_layout(dataset)
++    index_path = dataset_io.index_dir(dataset) / f'{method_name}-{build_index_suffix}'
++    if os.path.exists(index_path):
++        if not os.path.exists(os.path.join(index_path, 'ivf_group.index')):
++            item_n_vec_l = dataset_io.load_doclens(username=username, dataset=dataset).astype(np.uint32)
++            n_item = len(item_n_vec_l)
++            n_vecs = np.sum(item_n_vec_l)
++            n_centroid = build_index_config['n_centroid_f'](n_vecs)
++
++            vq_code_l = np.load(os.path.join(index_path, 'vq_code_l.npy')).astype(np.int32)
++            ivf_index = module.IVFIndex(vq_code_l=vq_code_l, item_n_vec_l=item_n_vec_l,
++                                        n_vec=n_vecs, n_item=n_item, n_centroid=n_centroid)
+             ivf_index.build()
+             ivf_index.saveGroupIndex(os.path.join(index_path, f'ivf_group.index'))
+             print("save ivf_group.index")
+@@ -99,11 +109,10 @@ def approximate_solution_build_index(username: str, dataset: str,
+         return
+     print(f"start insert item")
+     start_time = time.time()
+-
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-    item_n_vec_l = np.load(os.path.join(embedding_dir, f'doclens.npy')).astype(np.uint32)
+-    n_item = len(item_n_vec_l)
+-    n_vecs = np.sum(item_n_vec_l)
++
++    item_n_vec_l = dataset_io.load_doclens(username=username, dataset=dataset).astype(np.uint32)
++    n_item = len(item_n_vec_l)
++    n_vecs = np.sum(item_n_vec_l)
+     n_centroid = build_index_config['n_centroid_f'](n_vecs)
+     n_bit = build_index_config['n_bit']
+ 
+@@ -124,9 +133,8 @@ def approximate_solution_build_index(username: str, dataset: str,
+     build_index_time_sec = end_time - start_time
+     print(f"insert time spend {build_index_time_sec:.3f}s")
+ 
+-    index_path = f'/home/{username}/Dataset/multi-vector-retrieval/Index/{dataset}/{method_name}-{build_index_suffix}'
+-    os.makedirs(index_path, exist_ok=True)
+-    np.save(os.path.join(index_path, 'item_n_vec_l.npy'), item_n_vec_l.astype(np.uint32))
++    os.makedirs(index_path, exist_ok=True)
++    np.save(os.path.join(index_path, 'item_n_vec_l.npy'), item_n_vec_l.astype(np.uint32))
+     np.save(os.path.join(index_path, 'centroid_l.npy'), centroid_l)
+     np.save(os.path.join(index_path, 'vq_code_l.npy'), vq_code_l.astype(np.int32))
+     np.save(os.path.join(index_path, 'weight_l.npy'), weight_l)
+@@ -134,9 +142,9 @@ def approximate_solution_build_index(username: str, dataset: str,
+     ivf_index.saveIVFIndex(os.path.join(index_path, f'ivf.index'))
+     ivf_index.saveGroupIndex(os.path.join(index_path, f'ivf_group.index'))
+ 
+-    result_performance_path = f'/home/{username}/Dataset/multi-vector-retrieval/Result/performance'
+-    build_index_performance_filename = os.path.join(result_performance_path,
+-                                                    f'{dataset}-build_index-{method_name}-{build_index_suffix}.json')
++    result_performance_path = str(dataset_io.result_performance_dir())
++    build_index_performance_filename = os.path.join(result_performance_path,
++                                                    f'{dataset}-build_index-{method_name}-{build_index_suffix}.json')
+ 
+     with open(build_index_performance_filename, 'w') as f:
+         json.dump({'build_index_time (s)': build_index_time_sec}, f)
+@@ -151,68 +159,69 @@ def grid_retrieval_parameter(grid_search_para: dict):
+     return parameter_l
+ 
+ 
+-def retrieval_compute_sanitizer_func(username: str, dataset: str,
+-                                     method_name: str, topk: int,
+-                                     n_centroid: int, n_bit: int,
+-                                     nprobe: int, probe_topk: int,
+-                                     is_profile: bool):
+-    is_profile_str = 'true' if is_profile else 'false'
+-    command = f"compute-sanitizer --tool memcheck /home/{username}/multi-vector-retrieval/build/{method_name} " \
+-              f"-username {username} -dataset {dataset} -method-name {method_name} " \
+-              f"-num-centroid {n_centroid} -num-bit {n_bit} " \
+-              f"-topk {topk} -nprobe {nprobe} -probe_topk {probe_topk} " \
+-              f"-is_profile {is_profile_str}"
+-    return command
+-
+-
+-def retrieval_nsight_system_func(username: str, dataset: str,
+-                                 method_name: str, topk: int,
+-                                 n_centroid: int, n_bit: int,
+-                                 nprobe: int, probe_topk: int,
+-                                 is_profile: bool):
+-    is_profile_str = 'true' if is_profile else 'false'
+-    command = f"sudo nsys profile --force-overwrite true --gpu-metrics-devices=all --gpu-metrics-set=ga10x-gfxt " \
+-              f"--gpuctxsw=true --stats=true -o {method_name}-{dataset}-nsys-report " \
+-              f"/home/{username}/multi-vector-retrieval/build/{method_name} " \
+-              f"-username {username} -dataset {dataset} -method-name {method_name} " \
+-              f"-num-centroid {n_centroid} -num-bit {n_bit} " \
+-              f"-topk {topk} -nprobe {nprobe} -probe_topk {probe_topk} " \
+-              f"-is_profile {is_profile_str}"
+-    return command
+-
+-
+-def retrieval_nsight_compute_func(username: str, dataset: str,
+-                                  method_name: str, topk: int,
+-                                  n_centroid: int, n_bit: int,
+-                                  nprobe: int, probe_topk: int,
+-                                  is_profile: bool):
+-    is_profile_str = 'true' if is_profile else 'false'
+-    command = f"sudo /home/{username}/software/anaconda3/envs/billion_MVR/bin/ncu --nvtx " \
+-              f"--nvtx-include \"filter-compute_score/\" -o {method_name}-{dataset}-ncu-report " \
+-              f"/home/{username}/multi-vector-retrieval/build/{method_name} " \
+-              f"-username {username} -dataset {dataset} -method-name {method_name} " \
+-              f"-num-centroid {n_centroid} -num-bit {n_bit} " \
+-              f"-topk {topk} -nprobe {nprobe} -probe_topk {probe_topk} " \
+-              f"-is_profile {is_profile_str}"
+-    return command
+-
+-
+-def retrieval_no_profile_func(username: str, dataset: str,
+-                              method_name: str, topk: int,
+-                              n_centroid: int, n_bit: int,
+-                              nprobe: int, probe_topk: int,
+-                              is_profile: bool):
+-    is_profile_str = 'true' if is_profile else 'false'
+-    command = f"/home/{username}/multi-vector-retrieval/build/{method_name} " \
+-              f"-username {username} -dataset {dataset} -method-name {method_name} " \
+-              f"-num-centroid {n_centroid} -num-bit {n_bit} " \
+-              f"-topk {topk} -nprobe {nprobe} -probe_topk {probe_topk} " \
+-              f"-is_profile {is_profile_str}"
+-    return command
++def retrieval_compute_sanitizer_func(username: str, dataset: str,
++                                     method_name: str, topk: int,
++                                     n_centroid: int, n_bit: int,
++                                     nprobe: int, probe_topk: int,
++                                     is_profile: bool):
++    is_profile_str = 'true' if is_profile else 'false'
++    command = f"{_runtime_env_prefix()} compute-sanitizer --tool memcheck {_build_binary(method_name)} " \
++              f"-username {username} -dataset {dataset} -method-name {method_name} " \
++              f"-num-centroid {n_centroid} -num-bit {n_bit} " \
++              f"-topk {topk} -nprobe {nprobe} -probe_topk {probe_topk} " \
++              f"-is_profile {is_profile_str}"
++    return command
++
++
++def retrieval_nsight_system_func(username: str, dataset: str,
++                                 method_name: str, topk: int,
++                                 n_centroid: int, n_bit: int,
++                                 nprobe: int, probe_topk: int,
++                                 is_profile: bool):
++    is_profile_str = 'true' if is_profile else 'false'
++    command = f"{_runtime_env_prefix()} sudo nsys profile --force-overwrite true --gpu-metrics-devices=all --gpu-metrics-set=ga10x-gfxt " \
++              f"--gpuctxsw=true --stats=true -o {method_name}-{dataset}-nsys-report " \
++              f"{_build_binary(method_name)} " \
++              f"-username {username} -dataset {dataset} -method-name {method_name} " \
++              f"-num-centroid {n_centroid} -num-bit {n_bit} " \
++              f"-topk {topk} -nprobe {nprobe} -probe_topk {probe_topk} " \
++              f"-is_profile {is_profile_str}"
++    return command
++
++
++def retrieval_nsight_compute_func(username: str, dataset: str,
++                                  method_name: str, topk: int,
++                                  n_centroid: int, n_bit: int,
++                                  nprobe: int, probe_topk: int,
++                                  is_profile: bool):
++    is_profile_str = 'true' if is_profile else 'false'
++    ncu_bin = os.environ.get('NCU_BIN', 'ncu')
++    command = f"{_runtime_env_prefix()} sudo {ncu_bin} --nvtx " \
++              f"--nvtx-include \"filter-compute_score/\" -o {method_name}-{dataset}-ncu-report " \
++              f"{_build_binary(method_name)} " \
++              f"-username {username} -dataset {dataset} -method-name {method_name} " \
++              f"-num-centroid {n_centroid} -num-bit {n_bit} " \
++              f"-topk {topk} -nprobe {nprobe} -probe_topk {probe_topk} " \
++              f"-is_profile {is_profile_str}"
++    return command
++
++
++def retrieval_no_profile_func(username: str, dataset: str,
++                              method_name: str, topk: int,
++                              n_centroid: int, n_bit: int,
++                              nprobe: int, probe_topk: int,
++                              is_profile: bool):
++    is_profile_str = 'true' if is_profile else 'false'
++    command = f"{_runtime_env_prefix()} {_build_binary(method_name)} " \
++              f"-username {username} -dataset {dataset} -method-name {method_name} " \
++              f"-num-centroid {n_centroid} -num-bit {n_bit} " \
++              f"-topk {topk} -nprobe {nprobe} -probe_topk {probe_topk} " \
++              f"-is_profile {is_profile_str}"
++    return command
+ 
+ 
+ if __name__ == '__main__':
+-    # default value {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(16 * np.sqrt(x))))},
++    # default value {'n_centroid_f': util.paper_n_centroid},
+     # TODO, preallocate the resources in cublas and rmm
+     config_l = {
+         'dbg': {
+@@ -224,11 +233,11 @@ if __name__ == '__main__':
+             'is_debug': False,
+             'retrieval_cpp_func': retrieval_no_profile_func,
+             'build_index_parameter_l': [
+-                # {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(8 * np.sqrt(x)))), 'n_bit': 2},
+-                {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(16 * np.sqrt(x)))), 'n_bit': 2},
+-                # {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(32 * np.sqrt(x)))), 'n_bit': 2},
+-                # {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(64 * np.sqrt(x)))), 'n_bit': 2},
+-                # {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(16 * np.sqrt(x)))), 'n_bit': 8},
++                # {'n_centroid_f': lambda x: int(8 * np.sqrt(x)), 'n_bit': 2},
++                {'n_centroid_f': util.paper_n_centroid, 'n_bit': 2},
++                # {'n_centroid_f': lambda x: int(32 * np.sqrt(x)), 'n_bit': 2},
++                # {'n_centroid_f': lambda x: int(64 * np.sqrt(x)), 'n_bit': 2},
++                # {'n_centroid_f': util.paper_n_centroid, 'n_bit': 8},
+             ],
+             'retrieval_parameter_l': [
+                 # {'nprobe': 4, 'probe_topk': 200},
+@@ -262,7 +271,7 @@ if __name__ == '__main__':
+             'is_debug': True,
+             'retrieval_cpp_func': retrieval_no_profile_func,
+             'build_index_parameter_l': [
+-                {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(16 * np.sqrt(x)))), 'n_bit': 2}],
++                {'n_centroid_f': util.paper_n_centroid, 'n_bit': 2}],
+             'retrieval_parameter_l': [
+                 {'nprobe': 20, 'probe_topk': 20},
+                 # {'nprobe': 64, 'probe_topk': 120},
+@@ -294,17 +303,21 @@ if __name__ == '__main__':
+     build_index_module_name = 'GPGPUBuildIndexPackGPU'
+     move_path = 'evaluation'
+ 
+-    util.compile_file(username=username, module_name=build_index_module_name, is_debug=is_debug, move_path=move_path)
++    util.compile_file_batch_module(
++        username=username,
++        module_name_l=[build_index_module_name, method_name],
++        is_debug=is_debug,
++        move_path=move_path,
++    )
+     for dataset in dataset_l:
+         for build_index_config in build_index_parameter_l:
+-            embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-            vec_dim = np.load(os.path.join(embedding_dir, 'base_embedding', f'encoding0_float32.npy')).shape[1]
+-            if vec_dim % 4 != 0:
+-                raise Exception(
+-                    "the vector dimension must be divisible by 4, i.e., each vector size should be the multiple of 128 bit")
+-            n_item = np.load(os.path.join(embedding_dir, f'doclens.npy')).shape[0]
+-            item_n_vec_l = np.load(os.path.join(embedding_dir, f'doclens.npy')).astype(np.uint32)
+-            n_vecs = np.sum(item_n_vec_l)
++            vec_dim = dataset_io.embedding_dim(username=username, dataset=dataset)
++            if vec_dim % 4 != 0:
++                raise Exception(
++                    "the vector dimension must be divisible by 4, i.e., each vector size should be the multiple of 128 bit")
++            item_n_vec_l = dataset_io.load_doclens(username=username, dataset=dataset).astype(np.uint32)
++            n_item = item_n_vec_l.shape[0]
++            n_vecs = np.sum(item_n_vec_l)
+ 
+             n_centroid = build_index_config['n_centroid_f'](n_vecs)
+             n_bit = build_index_config['n_bit']
+diff --git a/script/evaluation/evaluation_pipeline.py b/script/evaluation/evaluation_pipeline.py
+index 500e92ef..540cc27c 100644
+--- a/script/evaluation/evaluation_pipeline.py
++++ b/script/evaluation/evaluation_pipeline.py
+@@ -10,11 +10,11 @@ import tqdm
+ import json
+ import pandas as pd
+ 
+-FILE_ABS_PATH = os.path.dirname(__file__)
+-ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir)
+-sys.path.append(ROOT_PATH)
+-from script.evaluation import performance_metric
+-from script.data import util
++FILE_ABS_PATH = os.path.dirname(__file__)
++ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir)
++sys.path.append(ROOT_PATH)
++from script.evaluation import performance_metric
++from script.data import dataset_io, util
+ 
+ 
+ def save_retrieval_result(est_dist_l: np.ndarray, est_id_l: np.ndarray,
+@@ -29,39 +29,23 @@ def save_retrieval_result(est_dist_l: np.ndarray, est_id_l: np.ndarray,
+                 f.write(f"{queryID}\t{passageID}\t{rank + 1}\t{dist}\n")
+ 
+ 
+-def approximate_solution_compile_load(username: str, dataset: str, compile_file: bool,
+-                                      module_name: str, is_debug: bool, move_path: str):
++def approximate_solution_compile_load(username: str, dataset: str, compile_file: bool,
++                                      module_name: str, is_debug: bool, move_path: str):
+     # compile and import module
+     if compile_file:
+         util.compile_file(username=username, module_name=module_name, is_debug=is_debug, move_path=move_path)
+ 
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}/'
+-
+-    base_embedding_dir = os.path.join(embedding_dir, 'base_embedding')
+-    vec_dim = np.load(os.path.join(base_embedding_dir, f'encoding0_float32.npy')).shape[1]
+-    n_item = np.load(os.path.join(embedding_dir, f'doclens.npy')).shape[0]
+-    print(f"dataset {dataset}, n_item {n_item}, vec_dim {vec_dim}")
+-    module = importlib.import_module(module_name)
+-    return module
+-
+-
+-def load_query(username: str, dataset: str):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}/'
+-    query_l = np.load(os.path.join(embedding_dir, 'query_embedding.npy'))
+-
+-    rawdata_path = f'/home/{username}/Dataset/multi-vector-retrieval/RawData/{dataset}'
+-
+-    query_text_filename = os.path.join(rawdata_path, f'document/queries.dev.tsv')
+-    if os.path.exists(query_text_filename):
+-        queryID_l = []
+-        with open(query_text_filename, 'r', encoding="utf-8") as f:
+-            for line in f:
+-                query_text_l = line.split('\t')
+-                queryID_l.append(int(query_text_l[0]))
+-            assert len(queryID_l) == len(query_l)
+-    else:
+-        queryID_l = np.arange(len(query_l))
+-    return query_l, queryID_l
++    vec_dim = dataset_io.embedding_dim(username=username, dataset=dataset)
++    n_item = dataset_io.n_items(username=username, dataset=dataset)
++    print(f"dataset {dataset}, n_item {n_item}, vec_dim {vec_dim}")
++    module = importlib.import_module(module_name)
++    return module
++
++
++def load_query(username: str, dataset: str):
++    query_l = dataset_io.load_query_embeddings(username=username, dataset=dataset)
++    queryID_l = dataset_io.load_query_ids(username=username, dataset=dataset, num_queries=len(query_l))
++    return query_l, queryID_l
+ 
+ 
+ def approximate_solution_retrieval_outter(username: str, dataset: str,
+@@ -83,9 +67,10 @@ def approximate_solution_retrieval_outter(username: str, dataset: str,
+             index=index, retrieval_config=retrieval_config,
+             query_l=query_l, topk=topk)
+ 
+-        result_answer_path = f'/home/{username}/Dataset/multi-vector-retrieval/Result/answer/'
+-        method_ans_name = f'{dataset}-{module_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.tsv'
+-        retrieval_result_filename = os.path.join(result_answer_path, method_ans_name)
++        dataset_io.ensure_runtime_layout(dataset)
++        result_answer_path = str(dataset_io.result_answer_dir())
++        method_ans_name = f'{dataset}-{module_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.tsv'
++        retrieval_result_filename = os.path.join(result_answer_path, method_ans_name)
+         save_retrieval_result(est_dist_l=est_dist_l, est_id_l=est_id_l,
+                               queryID_l=queryID_l, retrieval_result_filename=retrieval_result_filename)
+ 
+@@ -99,25 +84,25 @@ def approximate_solution_retrieval_outter(username: str, dataset: str,
+             del build_index_config['item_n_vec_l']
+         if 'item_n_vecs_l' in build_index_config:
+             del build_index_config['item_n_vecs_l']
+-        retrieval_info_m = {'n_query': len(queryID_l), 'topk': topk,
+-                            'build_index': build_index_config, 'retrieval': retrieval_config,
+-                            'search_time': search_time_m, 'search_accuracy': search_accuracy_m}
+-        method_performance_name = f'{dataset}-retrieval-{module_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.json'
+-        result_performance_path = f'/home/{username}/Dataset/multi-vector-retrieval/Result/performance'
+-        performance_filename = os.path.join(result_performance_path, method_performance_name)
+-        with open(performance_filename, "w") as f:
+-            json.dump(retrieval_info_m, f)
++        retrieval_info_m = {'n_query': len(queryID_l), 'topk': topk,
++                            'build_index': build_index_config, 'retrieval': retrieval_config,
++                            'search_time': search_time_m, 'search_accuracy': search_accuracy_m}
++        method_performance_name = f'{dataset}-retrieval-{module_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.json'
++        result_performance_path = str(dataset_io.result_performance_dir())
++        performance_filename = os.path.join(result_performance_path, method_performance_name)
++        with open(performance_filename, "w") as f:
++            json.dump(retrieval_info_m, f)
+ 
+         df = pd.DataFrame({'time(ms)': time_ms_l, 'recall': recall_l})
+         df.index.name = 'local_queryID'
+         if mrr_l:
+             df['mrr'] = mrr_l
+-        if success_l:
+-            df['success'] = success_l
+-        single_query_performance_name = f'{dataset}-retrieval-{module_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.csv'
+-        result_performance_path = f'/home/{username}/Dataset/multi-vector-retrieval/Result/single_query_performance'
+-        single_query_performance_filename = os.path.join(result_performance_path, single_query_performance_name)
+-        df.to_csv(single_query_performance_filename, index=True)
++        if success_l:
++            df['success'] = success_l
++        single_query_performance_name = f'{dataset}-retrieval-{module_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.csv'
++        result_performance_path = str(dataset_io.result_single_query_dir())
++        single_query_performance_filename = os.path.join(result_performance_path, single_query_performance_name)
++        df.to_csv(single_query_performance_filename, index=True)
+ 
+         print("#############final result###############")
+         print("filename", method_performance_name)
+@@ -166,27 +151,28 @@ def cpp_retrieval_outter(username: str, dataset: str,
+             del build_index_config['item_n_vec_l']
+         if 'item_n_vecs_l' in build_index_config:
+             del build_index_config['item_n_vecs_l']
+-        retrieval_info_m = {'n_query': len(queryID_l), 'topk': topk,
+-                            'build_index': build_index_config, 'retrieval': retrieval_config,
+-                            'search_time': search_time_m, 'search_accuracy': search_accuracy_m}
+-        if 'n_centroid_f' in retrieval_info_m['build_index']:
+-            del retrieval_info_m['build_index']['n_centroid_f']
+-        method_performance_name = f'{dataset}-retrieval-{method_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.json'
+-        result_performance_path = f'/home/{username}/Dataset/multi-vector-retrieval/Result/performance'
+-        performance_filename = os.path.join(result_performance_path, method_performance_name)
+-        with open(performance_filename, "w") as f:
+-            json.dump(retrieval_info_m, f)
++        retrieval_info_m = {'n_query': len(queryID_l), 'topk': topk,
++                            'build_index': build_index_config, 'retrieval': retrieval_config,
++                            'search_time': search_time_m, 'search_accuracy': search_accuracy_m}
++        if 'n_centroid_f' in retrieval_info_m['build_index']:
++            del retrieval_info_m['build_index']['n_centroid_f']
++        method_performance_name = f'{dataset}-retrieval-{method_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.json'
++        dataset_io.ensure_runtime_layout(dataset)
++        result_performance_path = str(dataset_io.result_performance_dir())
++        performance_filename = os.path.join(result_performance_path, method_performance_name)
++        with open(performance_filename, "w") as f:
++            json.dump(retrieval_info_m, f)
+ 
+         df = pd.DataFrame({'time(ms)': time_ms_l, 'recall': recall_l})
+         df.index.name = 'local_queryID'
+         if mrr_l:
+             df['mrr'] = mrr_l
+-        if success_l:
+-            df['success'] = success_l
+-        single_query_performance_name = f'{dataset}-retrieval-{method_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.csv'
+-        result_performance_path = f'/home/{username}/Dataset/multi-vector-retrieval/Result/single_query_performance'
+-        single_query_performance_filename = os.path.join(result_performance_path, single_query_performance_name)
+-        df.to_csv(single_query_performance_filename, index=True)
++        if success_l:
++            df['success'] = success_l
++        single_query_performance_name = f'{dataset}-retrieval-{method_name}-top{topk}-{build_index_suffix}-{retrieval_suffix}.csv'
++        result_performance_path = str(dataset_io.result_single_query_dir())
++        single_query_performance_filename = os.path.join(result_performance_path, single_query_performance_name)
++        df.to_csv(single_query_performance_filename, index=True)
+ 
+         print("#############final result###############")
+         print("filename", method_performance_name)
+diff --git a/script/evaluation/performance_metric.py b/script/evaluation/performance_metric.py
+index 02807985..1ae666d5 100644
+--- a/script/evaluation/performance_metric.py
++++ b/script/evaluation/performance_metric.py
+@@ -14,7 +14,7 @@ FILE_ABS_PATH = os.path.dirname(__file__)
+ ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir)
+ sys.path.append(ROOT_PATH)
+ import json
+-from script.data import util
++from script.data import dataset_io, util
+ 
+ 
+ def read_method_tsv(base_dir: str, dataset: str, method_name: str,
+@@ -41,8 +41,8 @@ used to count the mrr
+ 
+ 
+ def read_mrr_groundtruth_jsonl(dataset: str, username: str):
+-    raw_data_path = f'/home/{username}/Dataset/multi-vector-retrieval/RawData'
+-    gnd_jsonl_filename = os.path.join(raw_data_path, f'{dataset}/document/queries.gnd.jsonl')
++    del username
++    gnd_jsonl_filename = dataset_io.rawdata_dir(dataset) / 'document' / 'queries.gnd.jsonl'
+     end2end_gnd_m = {}
+     with open(gnd_jsonl_filename, 'r', encoding="utf-8") as f:
+         for line in f:
+@@ -54,8 +54,8 @@ def read_mrr_groundtruth_jsonl(dataset: str, username: str):
+ 
+ 
+ def read_mrr_passageID_l(dataset: str, username: str):
+-    raw_data_path = f'/home/{username}/Dataset/multi-vector-retrieval/RawData'
+-    collection_filename = os.path.join(raw_data_path, f'{dataset}/document/collection.tsv')
++    del username
++    collection_filename = dataset_io.rawdata_dir(dataset) / 'document' / 'collection.tsv'
+     end2end_passageID_l = []
+     with open(collection_filename, 'r', encoding="utf-8") as f:
+         for line in f:
+@@ -174,8 +174,8 @@ used to count the success
+ 
+ 
+ def read_end2end_success_gnd(dataset: str, username: str):
+-    raw_data_path = f'/home/{username}/Dataset/multi-vector-retrieval/RawData'
+-    gnd_jsonl_filename = os.path.join(raw_data_path, f'{dataset}/document/queries_short_answer.gnd.jsonl')
++    del username
++    gnd_jsonl_filename = dataset_io.rawdata_dir(dataset) / 'document' / 'queries_short_answer.gnd.jsonl'
+     end2end_gnd_m = {}
+     with open(gnd_jsonl_filename, 'r', encoding="utf-8") as f:
+         for line in f:
+@@ -187,8 +187,8 @@ def read_end2end_success_gnd(dataset: str, username: str):
+ 
+ 
+ def read_end2end_success_passageID_l(dataset: str, username: str):
+-    raw_data_path = f'/home/{username}/Dataset/multi-vector-retrieval/RawData'
+-    collection_filename = os.path.join(raw_data_path, f'{dataset}/document/collection.tsv')
++    del username
++    collection_filename = dataset_io.rawdata_dir(dataset) / 'document' / 'collection.tsv'
+     passageID_local2global_l = []
+     passage_l = []
+     with open(collection_filename, 'r', encoding="utf-8") as f:
+@@ -293,8 +293,8 @@ used to count the end2end and vector set search accuracy
+ 
+ 
+ def load_groundtruth(username: str, dataset: str, topk: int):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-    rawdata_path = f'/home/{username}/Dataset/multi-vector-retrieval/RawData/{dataset}'
++    embedding_dir = str(dataset_io.embedding_dir(dataset))
++    rawdata_path = str(dataset_io.rawdata_dir(dataset))
+ 
+     mrr_gnd_filename = os.path.join(rawdata_path, 'document', 'queries.gnd.jsonl')
+     has_mrr_groundtruth = os.path.exists(mrr_gnd_filename)
+@@ -330,7 +330,8 @@ def load_groundtruth(username: str, dataset: str, topk: int):
+ def count_accuracy(username: str, dataset: str, topk: int,
+                    method_name: str, build_index_suffix: str, retrieval_suffix: str,
+                    mrr_gnd: tuple, success_gnd: tuple, recall_gnd_id_m: dict):
+-    answer_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Result/answer'
++    del username
++    answer_dir = str(dataset_io.result_answer_dir())
+ 
+     has_mrr_groundtruth, mrr_groundtruth_m, mrr_passageID_l = mrr_gnd
+     has_success_groundtruth, success_gnd_m, success_passageID_local2global_l, success_passage_l = success_gnd
+@@ -397,9 +398,10 @@ def count_accuracy_by_baseline_ip(username: str, dataset: str, topk_l: list,
+                                   method_name: str,
+                                   build_index_suffix: str,
+                                   retrieval_suffix_l: list, retrieval_config_l: list):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-    answer_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Result/answer'
+-    performance_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Result/performance'
++    del username
++    embedding_dir = str(dataset_io.embedding_dir(dataset))
++    answer_dir = str(dataset_io.result_answer_dir())
++    performance_dir = str(dataset_io.result_performance_dir())
+ 
+     for topk_i, topk in enumerate(topk_l, 0):
+         recall_performance_l = []
+@@ -449,24 +451,15 @@ def count_accuracy_by_baseline_ip(username: str, dataset: str, topk_l: list,
+ def count_accuracy_by_ID(username: str, dataset: str, topk: int,
+                          method_name: str, baseline_id_l: list,
+                          build_index_suffix: str, retrieval_suffix: str, retrieval_result_m: dict):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-    rawdata_path = f'/home/{username}/Dataset/multi-vector-retrieval/RawData/{dataset}'
+-    answer_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Result/answer'
+-    performance_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Result/performance'
+-
+-    has_text_groundtruth = os.path.exists(rawdata_path)
+-
+-    query_text_filename = os.path.join(rawdata_path, f'document/queries.dev.tsv')
+-    if has_text_groundtruth:
+-        queryID_l = []
+-        with open(query_text_filename, 'r', encoding="utf-8") as f:
+-            for line in f:
+-                query_text_l = line.split('\t')
+-                queryID_l.append(int(query_text_l[0]))
+-        assert len(queryID_l) == len(baseline_id_l)
+-    else:
+-        query_l = np.load(os.path.join(embedding_dir, 'query_embedding.npy'))
+-        queryID_l = np.arange(len(query_l))
++    embedding_dir = str(dataset_io.embedding_dir(dataset))
++    answer_dir = str(dataset_io.result_answer_dir())
++    performance_dir = str(dataset_io.result_performance_dir())
++
++    queryID_l = dataset_io.load_query_ids(
++        username=username,
++        dataset=dataset,
++        num_queries=len(baseline_id_l),
++    )
+ 
+     gnd_id_m = read_method_tsv(base_dir=embedding_dir, dataset=dataset, method_name='groundtruth',
+                                topk=topk, build_index_suffix='', retrieval_suffix='')
+@@ -503,10 +496,11 @@ def count_accuracy_by_ID(username: str, dataset: str, topk: int,
+ def count_accuracy_by_ID_ip(username: str, dataset: str, topk: int,
+                             method_name: str, baseline_id_l: list,
+                             build_index_suffix: str, retrieval_suffix: str, retrieval_result_m: dict):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-    performance_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Result/performance'
++    del username
++    embedding_dir = str(dataset_io.embedding_dir(dataset))
++    performance_dir = str(dataset_io.result_performance_dir())
+ 
+-    query_l = np.load(os.path.join(embedding_dir, 'query_embedding.npy'))
++    query_l = dataset_io.load_query_embeddings(username="", dataset=dataset)
+     vec_dim = query_l.shape[2]
+     query_l = query_l.reshape(-1, vec_dim)
+     queryID_l = list(np.arange(len(query_l)))
+@@ -582,8 +576,8 @@ if __name__ == '__main__':
+             'dataset_l': ['lotte'],
+             'topk_l': [10],
+             'build_index_parameter_l': [
+-                {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(8 * np.sqrt(x)))), 'n_bit': 2},
+-                {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(16 * np.sqrt(x)))), 'n_bit': 2},
++                {'n_centroid_f': lambda x: int(8 * np.sqrt(x)), 'n_bit': 2},
++                {'n_centroid_f': util.paper_n_centroid, 'n_bit': 2},
+             ],
+             'retrieval_parameter_l': [
+                 {'n_max_probe': 1, 'refine_topk': 100, 'search_type': 'ta'},
+@@ -601,7 +595,7 @@ if __name__ == '__main__':
+             'dataset_l': ['lotte-500-gnd'],
+             'topk_l': [10],
+             'build_index_parameter_l': [
+-                {'n_centroid_f': lambda x: int(2 ** np.floor(np.log2(8 * np.sqrt(x)))), 'n_bit': 2},
++                {'n_centroid_f': lambda x: int(8 * np.sqrt(x)), 'n_bit': 2},
+             ],
+             'retrieval_parameter_l': [
+                 {'n_max_probe': 1, 'refine_topk': 20, 'search_type': 'nra'},
+@@ -636,10 +630,9 @@ if __name__ == '__main__':
+     module_name = 'AggTopk'
+     for dataset in dataset_l:
+         for build_index_config in build_index_parameter_l:
+-            embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}'
+-            vec_dim = np.load(os.path.join(embedding_dir, 'base_embedding', f'encoding0_float32.npy')).shape[1]
+-            n_item = np.load(os.path.join(embedding_dir, f'doclens.npy')).shape[0]
+-            item_n_vec_l = np.load(os.path.join(embedding_dir, f'doclens.npy')).astype(np.uint32)
++            vec_dim = dataset_io.embedding_dim(username=username, dataset=dataset)
++            item_n_vec_l = dataset_io.load_doclens(username=username, dataset=dataset).astype(np.uint32)
++            n_item = item_n_vec_l.shape[0]
+             n_vecs = np.sum(item_n_vec_l)
+ 
+             n_centroid = build_index_config['n_centroid_f'](n_vecs)
+diff --git a/script/evaluation/technique/vq.py b/script/evaluation/technique/vq.py
+index 51d69276..381ddc45 100644
+--- a/script/evaluation/technique/vq.py
++++ b/script/evaluation/technique/vq.py
+@@ -6,10 +6,10 @@ import sys
+ import random
+ import faiss
+ 
+-FILE_ABS_PATH = os.path.dirname(__file__)
+-ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir, os.pardir)
+-sys.path.append(ROOT_PATH)
+-from script.data import util
++FILE_ABS_PATH = os.path.dirname(__file__)
++ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir, os.pardir)
++sys.path.append(ROOT_PATH)
++from script.data import dataset_io, util
+ 
+ 
+ def sample_itemID4kmeans(n_item):
+@@ -30,70 +30,59 @@ def sample_itemID4kmeans(n_item):
+     return sample_pid_l
+ 
+ 
+-def get_sample_vecs_l(sample_itemID_l: list, DEFAULT_CHUNKSIZE: int, username: str, dataset: str, vec_dim: int):
+-    sample_itemID_l = np.sort(sample_itemID_l)
+-    item_chunkID_l = [_ // DEFAULT_CHUNKSIZE for _ in sample_itemID_l]
+-    item_chunk_offset_l = [_ % DEFAULT_CHUNKSIZE for _ in sample_itemID_l]
+-    chunkID2offset_m = {}
+-    for chunkID, chunk_offset in zip(item_chunkID_l, item_chunk_offset_l):
+-        if chunkID not in chunkID2offset_m:
+-            chunkID2offset_m[chunkID] = [chunk_offset]
+-        else:
+-            chunkID2offset_m[chunkID].append(chunk_offset)
+-
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}/'
+-    base_embedding_dir = os.path.join(embedding_dir, 'base_embedding')
+-
+-    item_n_vecs_l = np.load(os.path.join(embedding_dir, 'doclens.npy')).astype(np.uint64)
+-    item_n_vecs_offset_l = np.cumsum(item_n_vecs_l)
+-    item_n_vecs_offset_l = np.concatenate(([0], item_n_vecs_offset_l))
+-    n_item = len(item_n_vecs_l)
+-
+-    print("load chunk data")
+-    sample_vecs_l = np.array([])
+-    sample_item_n_vec_l = np.array([], dtype=np.uint32)
+-    vecsID_l = np.array([])
+-    for chunkID, offset_itemID_l in chunkID2offset_m.items():
+-        print(f"chunkID {chunkID}, n_item in chunk {len(offset_itemID_l)}")
+-        item_vecs_l_chunk = np.load(os.path.join(base_embedding_dir, f'encoding{chunkID}_float32.npy'))
+-        item_n_vecs_l_chunk = np.load(os.path.join(base_embedding_dir, f'doclens{chunkID}.npy'))
+-        item_n_vecs_offset_chunk_l = np.cumsum(item_n_vecs_l_chunk)
+-        item_n_vecs_offset_chunk_l = np.concatenate(([0], item_n_vecs_offset_chunk_l))
+-        item_n_vecs_offset_chunk_l = np.array(item_n_vecs_offset_chunk_l, dtype=np.uint64)
+-
+-        base_itemID = chunkID * DEFAULT_CHUNKSIZE
+-        vecsID_l_chunk = np.array([])
+-        item_n_vec_l_chunk = np.array([])
+-
+-        for offset_itemID in offset_itemID_l:
+-            itemID = base_itemID + offset_itemID
+-            item_n_vecs = item_n_vecs_l[itemID]
+-            base_vecID_chunk = item_n_vecs_offset_chunk_l[offset_itemID]
+-            vecsID_l_chunk = np.concatenate(
+-                (vecsID_l_chunk, np.arange(base_vecID_chunk, base_vecID_chunk + item_n_vecs, 1))).astype(np.uint64)
+-            item_n_vec_l_chunk = np.concatenate((item_n_vec_l_chunk, [item_n_vecs]))
+-
+-        sample_vecs_l_chunk = item_vecs_l_chunk[vecsID_l_chunk, :]
+-        sample_vecs_l = sample_vecs_l_chunk if len(sample_vecs_l) == 0 else np.concatenate(
+-            (sample_vecs_l, sample_vecs_l_chunk)).reshape(-1, vec_dim)
+-
+-        vecsID_l_chunk = vecsID_l_chunk + item_n_vecs_offset_l[base_itemID]
+-        vecsID_l = np.concatenate(
+-            (vecsID_l, vecsID_l_chunk))
+-
+-        sample_item_n_vec_l = np.concatenate((sample_item_n_vec_l, item_n_vec_l_chunk))
+-
+-        print("finish load chunkID")
+-
+-    sample_vecs_l = sample_vecs_l.reshape(-1, vec_dim)
+-
+-    assert len(vecsID_l) == len(
+-        sample_vecs_l), f"len(vecsID_l) {len(vecsID_l)}, len(sample_vecs_l) {len(sample_vecs_l)}"
+-    vecsID_l = np.array(vecsID_l, dtype=np.uint64)
+-
+-    sample_item_n_vec_l = sample_item_n_vec_l.astype(np.uint32)
+-
+-    return sample_vecs_l, sample_item_n_vec_l, vecsID_l
++def get_sample_vecs_l(sample_itemID_l: list, DEFAULT_CHUNKSIZE: int, username: str, dataset: str, vec_dim: int):
++    del DEFAULT_CHUNKSIZE
++    sample_itemID_l = np.sort(np.array(sample_itemID_l, dtype=np.uint64))
++    item_n_vecs_l = dataset_io.load_doclens(username=username, dataset=dataset).astype(np.uint64)
++    item_n_vecs_offset_l = np.empty(item_n_vecs_l.shape[0] + 1, dtype=np.uint64)
++    item_n_vecs_offset_l[0] = 0
++    np.cumsum(item_n_vecs_l, out=item_n_vecs_offset_l[1:])
++
++    sample_item_n_vec_l = item_n_vecs_l[sample_itemID_l].astype(np.uint32, copy=True)
++    total_sample_vec = int(np.sum(sample_item_n_vec_l, dtype=np.uint64))
++    sample_vecs_l = np.empty((total_sample_vec, vec_dim), dtype=np.float32)
++    vecsID_l = np.empty(total_sample_vec, dtype=np.uint64)
++
++    if dataset_io.dataset_mode(dataset) == "legacy":
++        data = dataset_io.load_all_embeddings(username=username, dataset=dataset)
++        offset = 0
++        for itemID, item_n_vec in zip(sample_itemID_l, sample_item_n_vec_l):
++            start = int(item_n_vecs_offset_l[itemID])
++            end = int(item_n_vecs_offset_l[itemID + 1])
++            sample_vecs_l[offset:offset + item_n_vec] = data[start:end]
++            vecsID_l[offset:offset + item_n_vec] = np.arange(start, end, dtype=np.uint64)
++            offset += int(item_n_vec)
++        return sample_vecs_l, sample_item_n_vec_l, vecsID_l
++
++    data_mmap = dataset_io.load_embedding_memmap(username=username, dataset=dataset)
++    output_offset = 0
++    run_start = 0
++    n_sample_item = int(sample_itemID_l.shape[0])
++    while run_start < n_sample_item:
++        run_end = run_start + 1
++        while run_end < n_sample_item and sample_itemID_l[run_end] == sample_itemID_l[run_end - 1] + 1:
++            run_end += 1
++
++        start_item = int(sample_itemID_l[run_start])
++        end_item = int(sample_itemID_l[run_end - 1])
++        start_vec = int(item_n_vecs_offset_l[start_item])
++        end_vec = int(item_n_vecs_offset_l[end_item + 1])
++        run_n_vec = end_vec - start_vec
++
++        sample_vecs_l[output_offset:output_offset + run_n_vec] = np.asarray(
++            data_mmap[start_vec:end_vec], dtype=np.float32
++        )
++        vecsID_l[output_offset:output_offset + run_n_vec] = np.arange(start_vec, end_vec, dtype=np.uint64)
++        output_offset += run_n_vec
++        run_start = run_end
++
++    assert output_offset == total_sample_vec, (
++        f"sample copy mismatch: copied {output_offset} vectors, expected {total_sample_vec}"
++    )
++    assert len(vecsID_l) == len(sample_vecs_l), (
++        f"len(vecsID_l) {len(vecsID_l)}, len(sample_vecs_l) {len(sample_vecs_l)}"
++    )
++    return sample_vecs_l, sample_item_n_vec_l, vecsID_l
+ 
+ 
+ def compress_into_codes(embs: np.ndarray, centroid_l: np.ndarray):
+@@ -118,20 +107,19 @@ def item_code_in_chunk(code_l: np.ndarray, itemlen_l: np.ndarray, itemID: int):
+     return item_code
+ 
+ 
+-def sample_vector(username: str, dataset: str):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}/'
+-    vec_dim = np.load(os.path.join(embedding_dir, 'base_embedding', f'encoding0_float32.npy')).shape[1]
+-    item_n_vec_l = np.load(os.path.join(embedding_dir, f'doclens.npy')).astype(np.uint32)
+-    n_item = item_n_vec_l.shape[0]
+-
+-    print("sample itemID for kmeans")
+-    sample_itemID_l = sample_itemID4kmeans(n_item=n_item)
+-    DEFAULT_CHUNKSIZE = len(np.load(os.path.join(embedding_dir, 'base_embedding', f'doclens{0}.npy')))
+-
+-    print("read sample vector from disk")
+-    sample_vecs_l, sample_item_n_vec_l, _ = get_sample_vecs_l(sample_itemID_l=sample_itemID_l,
+-                                                              DEFAULT_CHUNKSIZE=DEFAULT_CHUNKSIZE,
+-                                                              username=username, dataset=dataset, vec_dim=vec_dim)
++def sample_vector(username: str, dataset: str):
++    vec_dim = dataset_io.embedding_dim(username=username, dataset=dataset)
++    item_n_vec_l = dataset_io.load_doclens(username=username, dataset=dataset).astype(np.uint32)
++    n_item = item_n_vec_l.shape[0]
++
++    print("sample itemID for kmeans")
++    sample_itemID_l = sample_itemID4kmeans(n_item=n_item)
++    DEFAULT_CHUNKSIZE = 0
++
++    print("read sample vector from disk")
++    sample_vecs_l, sample_item_n_vec_l, _ = get_sample_vecs_l(sample_itemID_l=sample_itemID_l,
++                                                              DEFAULT_CHUNKSIZE=DEFAULT_CHUNKSIZE,
++                                                              username=username, dataset=dataset, vec_dim=vec_dim)
+     return sample_vecs_l, sample_item_n_vec_l
+ 
+ 
+@@ -147,27 +135,23 @@ def faiss_kmeans(sample_vecs_l: np.ndarray, n_centroid: int):
+     return centroids.numpy()
+ 
+ 
+-def compute_assignment(username: str, dataset: str, centroid_l: np.ndarray):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}/'
+-    base_embedding_dir = os.path.join(embedding_dir, 'base_embedding')
+-
+-    n_centroid = len(centroid_l)
+-    code_l = torch.Tensor([])
+-    centroid2itemID_ivf = []
+-    for centroidID in range(n_centroid):
+-        centroid2itemID_ivf.append([])
+-
+-    print("compute assignment of centroid vector")
+-    n_chunk = util.get_n_chunk(base_embedding_dir)
+-    accu_itemID = 0
+-    for chunkID in tqdm.trange(n_chunk):
+-        itemlen_l_chunk = np.load(os.path.join(base_embedding_dir, f'doclens{chunkID}.npy'))
+-        item_vecs_l_chunk = np.load(os.path.join(base_embedding_dir, f'encoding{chunkID}_float32.npy'))
+-        n_item_chunk = itemlen_l_chunk.shape[0]
+-
+-        code_l_chunk = compress_into_codes(embs=item_vecs_l_chunk, centroid_l=centroid_l)
+-        for itemID_chunk in range(n_item_chunk):
+-            itemID = accu_itemID + itemID_chunk
++def compute_assignment(username: str, dataset: str, centroid_l: np.ndarray):
++    n_centroid = len(centroid_l)
++    code_l = torch.Tensor([])
++    centroid2itemID_ivf = []
++    for centroidID in range(n_centroid):
++        centroid2itemID_ivf.append([])
++
++    print("compute assignment of centroid vector")
++    accu_itemID = 0
++    for itemlen_l_chunk, item_vecs_l_chunk in tqdm.tqdm(
++        dataset_io.iter_embedding_chunks(username=username, dataset=dataset)
++    ):
++        n_item_chunk = itemlen_l_chunk.shape[0]
++
++        code_l_chunk = compress_into_codes(embs=item_vecs_l_chunk, centroid_l=centroid_l)
++        for itemID_chunk in range(n_item_chunk):
++            itemID = accu_itemID + itemID_chunk
+             item_code_l = item_code_in_chunk(np.array(code_l_chunk), itemlen_l_chunk, itemID_chunk)
+             for code in np.unique(item_code_l):
+                 assert 0 <= code < n_centroid
+diff --git a/script/evaluation/technique/vq_sq_pack.py b/script/evaluation/technique/vq_sq_pack.py
+index 3598a86a..8973df56 100644
+--- a/script/evaluation/technique/vq_sq_pack.py
++++ b/script/evaluation/technique/vq_sq_pack.py
+@@ -1,16 +1,17 @@
+-import numpy as np
+-import torch
+-import os
+-import tqdm
+-import sys
+-import random
+-import faiss
+-
+-FILE_ABS_PATH = os.path.dirname(__file__)
+-ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir, os.pardir, os.pardir)
+-sys.path.append(ROOT_PATH)
+-from script.data import util
+-from script.evaluation.technique import vq
++import numpy as np
++import torch
++import os
++import tqdm
++import sys
++import random
++import faiss
++import gc
++
++FILE_ABS_PATH = os.path.dirname(__file__)
++ROOT_PATH = os.path.join(FILE_ABS_PATH, os.pardir, os.pardir, os.pardir, os.pardir)
++sys.path.append(ROOT_PATH)
++from script.data import dataset_io, util
++from script.evaluation.technique import vq
+ 
+ 
+ def compress_into_codes(embs: np.ndarray, centroid_l_cuda: torch.Tensor):
+@@ -27,34 +28,30 @@ def compress_into_codes(embs: np.ndarray, centroid_l_cuda: torch.Tensor):
+     return torch.cat(codes)
+ 
+ 
+-def compute_assignment(username: str, dataset: str,
+-                       centroid_l: np.ndarray,
+-                       module: object,
+-                       cutoff_l: np.ndarray, weight_l: np.ndarray, n_bit: int,
+-                       vec_dim: int):
+-    embedding_dir = f'/home/{username}/Dataset/multi-vector-retrieval/Embedding/{dataset}/'
+-    base_embedding_dir = os.path.join(embedding_dir, 'base_embedding')
+-
+-    doclens = np.load(os.path.join(embedding_dir, 'doclens.npy'))
+-    n_vec = int(np.sum(doclens))
+-    vq_code_l = torch.empty((n_vec), dtype=torch.int32)
++def compute_assignment(username: str, dataset: str,
++                       centroid_l: np.ndarray,
++                       module: object,
++                       cutoff_l: np.ndarray, weight_l: np.ndarray, n_bit: int,
++                       vec_dim: int):
++    doclens = dataset_io.load_doclens(username=username, dataset=dataset)
++    n_vec = int(np.sum(doclens))
++    vq_code_l = torch.empty((n_vec), dtype=torch.int32)
+ 
+     sq_ins = module.CompressResidualCode(centroid_l=centroid_l, cutoff_l=cutoff_l, weight_l=weight_l, n_bit=n_bit)
+     n_val_per_vec = sq_ins.n_val_per_vec
+ 
+     residual_code_l = np.empty(shape=(n_vec * n_val_per_vec), dtype=np.uint8)
+ 
+-    print("compute assignment of centroid vector")
+-    n_chunk = util.get_n_chunk(base_embedding_dir)
+-    vq_code_offset = 0
+-    residual_code_offset = 0
+-    centroid_l_cuda = torch.Tensor(centroid_l).to('cuda')
+-    for chunkID in tqdm.trange(n_chunk):
+-        itemlen_l_chunk = np.load(os.path.join(base_embedding_dir, f'doclens{chunkID}.npy'))
+-        n_vec_chunk = int(np.sum(itemlen_l_chunk))
+-        item_vecs_l_chunk = np.load(os.path.join(base_embedding_dir, f'encoding{chunkID}_float32.npy'))
+-
+-        vq_code_l_chunk = compress_into_codes(embs=item_vecs_l_chunk, centroid_l_cuda=centroid_l_cuda)
++    print("compute assignment of centroid vector")
++    vq_code_offset = 0
++    residual_code_offset = 0
++    centroid_l_cuda = torch.Tensor(centroid_l).to('cuda')
++    for itemlen_l_chunk, item_vecs_l_chunk in tqdm.tqdm(
++        dataset_io.iter_embedding_chunks(username=username, dataset=dataset)
++    ):
++        n_vec_chunk = int(np.sum(itemlen_l_chunk))
++
++        vq_code_l_chunk = compress_into_codes(embs=item_vecs_l_chunk, centroid_l_cuda=centroid_l_cuda)
+ 
+         residual_code_l_chunk, = sq_ins.compute_residual_code(vec_l=item_vecs_l_chunk,
+                                                             code_l=vq_code_l_chunk.numpy())
+@@ -88,19 +85,26 @@ def faiss_kmeans(sample_vecs_l: np.ndarray, n_centroid: int):
+     return centroids, code_l
+ 
+ 
+-def vq_sq_ivf(username: str, dataset: str, module: object, n_centroid: int, n_bit: int):
+-    sample_vecs_l, sample_item_n_vec_l = vq.sample_vector(username=username, dataset=dataset)
+-
+-    centroid_l, sample_code_l = faiss_kmeans(sample_vecs_l=sample_vecs_l, n_centroid=n_centroid)
+-    vec_dim = centroid_l.shape[1]
+-
+-    cutoff_l, weight_l = module.compute_quantized_scalar(item_vec_l=sample_vecs_l, centroid_l=centroid_l,
+-                                                         code_l=sample_code_l,
+-                                                         n_bit=n_bit)
+-    vq_code_l, residual_code_l = compute_assignment(username=username, dataset=dataset,
+-                                                    centroid_l=centroid_l, module=module,
+-                                                    cutoff_l=cutoff_l, weight_l=weight_l, n_bit=n_bit,
+-                                                    vec_dim=vec_dim)
++def vq_sq_ivf(username: str, dataset: str, module: object, n_centroid: int, n_bit: int):
++    sample_vecs_l, sample_item_n_vec_l = vq.sample_vector(username=username, dataset=dataset)
++
++    centroid_l, sample_code_l = faiss_kmeans(sample_vecs_l=sample_vecs_l, n_centroid=n_centroid)
++    vec_dim = centroid_l.shape[1]
++
++    cutoff_l, weight_l = module.compute_quantized_scalar(item_vec_l=sample_vecs_l, centroid_l=centroid_l,
++                                                         code_l=sample_code_l,
++                                                         n_bit=n_bit)
++    del sample_vecs_l
++    del sample_item_n_vec_l
++    del sample_code_l
++    gc.collect()
++    if torch.cuda.is_available():
++        torch.cuda.empty_cache()
++
++    vq_code_l, residual_code_l = compute_assignment(username=username, dataset=dataset,
++                                                    centroid_l=centroid_l, module=module,
++                                                    cutoff_l=cutoff_l, weight_l=weight_l, n_bit=n_bit,
++                                                    vec_dim=vec_dim)
+     centroid_l = np.array(centroid_l, dtype=np.float32)
+     vq_code_l = np.array(vq_code_l, dtype=np.uint32)
+     weight_l = np.array(weight_l, dtype=np.float32)
+diff --git a/src/app/IGPGPUPP.cpp b/src/app/IGPGPUPP.cpp
+index 94b7914c..b9fc239e 100644
+--- a/src/app/IGPGPUPP.cpp
++++ b/src/app/IGPGPUPP.cpp
+@@ -1,16 +1,84 @@
+ //
+ // Created by bianzheng on 2025/12/26.
+ //
+-#include <cstdint>
+-typedef uint32_t __u32;
+-typedef uint64_t __u64;
+-#include <string>
+-#include <parser.hpp>
+-#include <cnpy.h>
+-#include <spdlog/spdlog.h>
+-
+-#include "impl/IGPGPUPP.hpp"
+-#include "include/util/CPPIOUtil.hpp"
++#include <cstdint>
++typedef uint32_t __u32;
++typedef uint64_t __u64;
++#include <filesystem>
++#include <fstream>
++#include <stdexcept>
++#include <string>
++#include <vector>
++#include <parser.hpp>
++#include <cnpy.h>
++#include <spdlog/spdlog.h>
++
++#include "impl/IGPGPUPP.hpp"
++#include "include/util/CPPIOUtil.hpp"
++
++namespace {
++
++std::string getBinaryDatasetRoot() {
++  const char* env = std::getenv("GPU_MVR_DATASET_ROOT");
++  if (env != nullptr && env[0] != '\0') {
++    return std::string(env);
++  }
++  return ".";
++}
++
++struct QueryTensor {
++  std::vector<float> storage;
++  uint32_t n_query{0};
++  uint32_t query_n_vec{0};
++  uint32_t vec_dim{0};
++};
++
++QueryTensor loadQueryTensor(const std::string& dataset) {
++  const std::string local_query_npy = VectorSetSearch::getDataRoot() +
++                                      "/Embedding/" + dataset +
++                                      "/query_embedding.npy";
++  if (std::ifstream local_query(local_query_npy, std::ios::binary);
++      local_query.good()) {
++    local_query.close();
++    cnpy::NpyArray query_l_npy = cnpy::npy_load(local_query_npy);
++    if (query_l_npy.word_size != sizeof(float) || query_l_npy.shape.size() != 3) {
++      throw std::runtime_error("unexpected query_embedding.npy layout");
++    }
++    QueryTensor tensor;
++    tensor.n_query = static_cast<uint32_t>(query_l_npy.shape[0]);
++    tensor.query_n_vec = static_cast<uint32_t>(query_l_npy.shape[1]);
++    tensor.vec_dim = static_cast<uint32_t>(query_l_npy.shape[2]);
++    const float* data = query_l_npy.data<float>();
++    tensor.storage.assign(data, data + tensor.n_query * tensor.query_n_vec * tensor.vec_dim);
++    return tensor;
++  }
++
++  const std::string query_bin = getBinaryDatasetRoot() + "/" + dataset + "/raw/query.bin";
++  std::ifstream in(query_bin, std::ios::binary);
++  if (!in.is_open()) {
++    throw std::runtime_error("failed to open query input: " + query_bin);
++  }
++
++  int32_t header[3];
++  in.read(reinterpret_cast<char*>(header), sizeof(header));
++  if (!in) {
++    throw std::runtime_error("failed to read query header from: " + query_bin);
++  }
++
++  QueryTensor tensor;
++  tensor.n_query = static_cast<uint32_t>(header[0]);
++  tensor.query_n_vec = static_cast<uint32_t>(header[1]);
++  tensor.vec_dim = static_cast<uint32_t>(header[2]);
++  tensor.storage.resize(static_cast<size_t>(tensor.n_query) * tensor.query_n_vec * tensor.vec_dim);
++  in.read(reinterpret_cast<char*>(tensor.storage.data()),
++          static_cast<std::streamsize>(tensor.storage.size() * sizeof(float)));
++  if (!in) {
++    throw std::runtime_error("failed to read full query payload from: " + query_bin);
++  }
++  return tensor;
++}
++
++}  // namespace
+ 
+ void configure(cmd_line_parser::parser& parser) {
+   parser.add("username", "Username", "-username", true);
+@@ -29,48 +97,35 @@ void configure(cmd_line_parser::parser& parser) {
+   parser.add("is_profile", "is profile the result", "-is_profile", true);
+ }
+ 
+-std::map<std::string, std::string> getFilenameMap(
+-    const std::string& username, const std::string& dataset,
+-    const std::string& method_name, const std::string& build_index_suffix) {
+-
+-  char index_path[512];
+-  sprintf(index_path,
+-          "/home/%s/Dataset/multi-vector-retrieval/Index/%s/%s-%s",
+-          username.c_str(), dataset.c_str(),
+-          method_name.c_str(), build_index_suffix.c_str());
+-
+-  char embedding_path[512];
+-  sprintf(embedding_path,
+-          "/home/%s/Dataset/multi-vector-retrieval/Embedding/%s",
+-          username.c_str(), dataset.c_str());
+-
+-  char answer_path[512];
+-  sprintf(answer_path,
+-          "/home/%s/Dataset/multi-vector-retrieval/Result/answer",
+-          username.c_str());
+-
+-  std::map<std::string, std::string> filename_m;
+-
+-  std::string centroid_l_fname = std::string(index_path) + "/centroid_l.npy";
+-  std::string vq_code_l_fname = std::string(index_path) + "/vq_code_l.npy";
+-  std::string weight_l_fname = std::string(index_path) + "/weight_l.npy";
+-  std::string residual_code_l_fname =
+-      std::string(index_path) + "/residual_code_l.npy";
+-
+-  std::string ivf_index_fname = std::string(index_path) + "/ivf.index";
+-
+-  std::string query_l_fname = std::string(embedding_path) +
+-                              "/query_embedding.npy";
+-  std::string item_n_vec_l_fname =
+-      std::string(index_path) + "/item_n_vec_l.npy";
+-
+-  return {{"centroid_l", centroid_l_fname}, {"vq_code_l", vq_code_l_fname},
+-          {"weight_l", weight_l_fname},
+-          {"residual_code_l", residual_code_l_fname},
+-          {"ivf_index", ivf_index_fname},
+-          {"query_l", query_l_fname}, {"item_n_vec_l", item_n_vec_l_fname},
+-          {"answer_path", std::string(answer_path)}};
+-}
++std::map<std::string, std::string> getFilenameMap(
++    const std::string& username, const std::string& dataset,
++    const std::string& method_name, const std::string& build_index_suffix) {
++  (void) username;
++
++  const std::string data_root = VectorSetSearch::getDataRoot();
++  const std::string index_path =
++      data_root + "/Index/" + dataset + "/" + method_name + "-" + build_index_suffix;
++  const std::string answer_path = data_root + "/Result/answer";
++
++  std::map<std::string, std::string> filename_m;
++
++  std::string centroid_l_fname = index_path + "/centroid_l.npy";
++  std::string vq_code_l_fname = index_path + "/vq_code_l.npy";
++  std::string weight_l_fname = index_path + "/weight_l.npy";
++  std::string residual_code_l_fname =
++      index_path + "/residual_code_l.npy";
++
++  std::string ivf_index_fname = index_path + "/ivf.index";
++
++  std::string item_n_vec_l_fname = index_path + "/item_n_vec_l.npy";
++
++  return {{"centroid_l", centroid_l_fname}, {"vq_code_l", vq_code_l_fname},
++          {"weight_l", weight_l_fname},
++          {"residual_code_l", residual_code_l_fname},
++          {"ivf_index", ivf_index_fname},
++          {"item_n_vec_l", item_n_vec_l_fname},
++          {"answer_path", answer_path}};
++}
+ 
+ /*
+  * read the config, read the different data config in the file,
+@@ -123,15 +178,11 @@ int main(int argc, char** argv) {
+                    residual_code_l_fname,
+                    n_centroid, n_bit);
+ 
+-  const std::string query_l_fname = filename_m["query_l"];
+-
+-  cnpy::NpyArray query_l_npy = cnpy::npy_load(query_l_fname);
+-  assert(query_l_npy.word_size == sizeof(float));
+-  assert(query_l_npy.shape.size() == 3);
+-  const uint32_t n_query = query_l_npy.shape[0];
+-  const uint32_t query_n_vec = query_l_npy.shape[1];
+-  assert(index._vec_dim == query_l_npy.shape[2]);
+-  const float* query_l = query_l_npy.data<float>();
++  const QueryTensor query_tensor = loadQueryTensor(dataset);
++  const uint32_t n_query = query_tensor.n_query;
++  const uint32_t query_n_vec = query_tensor.query_n_vec;
++  assert(index._vec_dim == query_tensor.vec_dim);
++  const float* query_l = query_tensor.storage.data();
+ 
+   spdlog::info("start search");
+   const VectorSetSearch::Method::IGPGPUPPResult result = index.search(
+@@ -139,13 +190,14 @@ int main(int argc, char** argv) {
+       nprobe, probe_topk);
+   spdlog::info("end search");
+ 
+-  const std::string answer_path = filename_m["answer_path"];
+-  char retrieval_suffix_str[256];
+-  sprintf(retrieval_suffix_str, "nprobe_%d-probe_topk_%d",
+-          nprobe, probe_topk);
+-
+-  const std::vector<uint32_t> actual_queryID_l = VectorSetSearch::readQueryID(
+-      username, dataset);
++  const std::string answer_path = filename_m["answer_path"];
++  std::filesystem::create_directories(answer_path);
++  char retrieval_suffix_str[256];
++  sprintf(retrieval_suffix_str, "nprobe_%d-probe_topk_%d",
++          nprobe, probe_topk);
++
++  const std::vector<uint32_t> actual_queryID_l = VectorSetSearch::readQueryID(
++      username, dataset, result.n_query);
+   assert(actual_queryID_l.size() == result.n_query);
+ 
+   char retrieval_answer_filename[512];
+@@ -212,4 +264,4 @@ int main(int argc, char** argv) {
+   performance_single_result_out.close();
+ 
+   return 0;
+-}
+\ No newline at end of file
++}
+diff --git a/src/include/alg/igp_gpu_pp/FilterPP.hpp b/src/include/alg/igp_gpu_pp/FilterPP.hpp
+index 78fa760b..2e5be969 100644
+--- a/src/include/alg/igp_gpu_pp/FilterPP.hpp
++++ b/src/include/alg/igp_gpu_pp/FilterPP.hpp
+@@ -5,11 +5,13 @@
+ #ifndef FILTERPP_HPP
+ #define FILTERPP_HPP
+ 
+-#include <raft/core/device_resources.hpp>
+-#include <raft/matrix/detail/select_k-inl.cuh>
+-#include <thrust/unique.h>
+-#include <thrust/binary_search.h>
+-#include <raft/linalg/reduce.cuh>
++#include <raft/core/device_resources.hpp>
++#include <raft/matrix/detail/select_k-inl.cuh>
++#include <thrust/unique.h>
++#include <thrust/binary_search.h>
++#include <thrust/iterator/zip_iterator.h>
++#include <thrust/tuple.h>
++#include <raft/linalg/reduce.cuh>
+ 
+ #include <cooperative_groups.h>
+ 
+@@ -362,20 +364,17 @@ class FilterPP
+     //    spdlog::info("start filter-add_score");
+     blockSize = 1024;
+     gridSize = (n_item_cand_ + blockSize - 1) / blockSize;
+-    raft::linalg::reduce(
+-        item_score_l_gpu_,
+-        qvec_max_score_l_gpu_,
+-        query_n_vec_,
+-        n_item_cand_,
+-        0.0f,
+-        true,
+-        true,
+-        resource_->stream_l_[threadID_],
+-        false,
+-        raft::identity_op(),
+-        raft::add_op(),
+-        raft::identity_op()
+-    );
++    raft::linalg::reduce<true, true>(
++        item_score_l_gpu_,
++        qvec_max_score_l_gpu_,
++        query_n_vec_,
++        n_item_cand_,
++        0.0f,
++        resource_->stream_l_[threadID_],
++        false,
++        raft::identity_op(),
++        raft::add_op(),
++        raft::identity_op());
+     // add_score<<<gridSize, blockSize>>>(qvec_max_score_l_gpu_,
+     // n_item_cand,
+     // item_vec_info_.n_item_, query_n_vec_,
+diff --git a/src/include/alg/igp_gpu_pp/RerankPP.hpp b/src/include/alg/igp_gpu_pp/RerankPP.hpp
+index 784d33bb..ae5840ba 100644
+--- a/src/include/alg/igp_gpu_pp/RerankPP.hpp
++++ b/src/include/alg/igp_gpu_pp/RerankPP.hpp
+@@ -359,20 +359,17 @@ class RerankPP {
+     //     raft::identity_op()
+     // );
+ 
+-    raft::linalg::reduce(
+-        score_l_gpu_,
+-        max_score_l_gpu_,
+-        probe_topk_,
+-        query_n_vec_,
+-        0.0f,
+-        true,
+-        false,
+-        resource_->stream_l_[threadID_],
+-        false,
+-        raft::identity_op(),
+-        raft::add_op(),
+-        raft::identity_op()
+-    );
++    raft::linalg::reduce<true, false>(
++        score_l_gpu_,
++        max_score_l_gpu_,
++        probe_topk_,
++        query_n_vec_,
++        0.0f,
++        resource_->stream_l_[threadID_],
++        false,
++        raft::identity_op(),
++        raft::add_op(),
++        raft::identity_op());
+     CHECK(cudaStreamSynchronize(resource_->stream_l_[threadID_]));
+     nvtxRangePop();
+     resource_->ReleaseCompResource(threadID_);
+diff --git a/src/include/alg/probe/IGP/IGPProximityGraphProbe.hpp b/src/include/alg/probe/IGP/IGPProximityGraphProbe.hpp
+index 1cd7ce6e..3a5b10f0 100644
+--- a/src/include/alg/probe/IGP/IGPProximityGraphProbe.hpp
++++ b/src/include/alg/probe/IGP/IGPProximityGraphProbe.hpp
+@@ -44,11 +44,11 @@ class IGPProximityGraphProbe {
+     build_hnsw(centroid_l, _n_centroid, vec_dim);
+   }
+ 
+-  void build_hnsw(const float *centroid_l,
+-                  const uint32_t n_centroid, const uint32_t vec_dim) {
+-    const size_t max_element = n_centroid;
+-    const uint32_t M = 32;
+-    const uint32_t efConstruction = 200;
++  void build_hnsw(const float *centroid_l,
++                  const uint32_t n_centroid, const uint32_t vec_dim) {
++    const size_t max_element = n_centroid;
++    const uint32_t M = 64;
++    const uint32_t efConstruction = 200;
+     _ip_space = std::make_unique<hnswlib_probe::InnerProductSpace>(vec_dim);
+     _hnsw_index = std::make_unique<hnswlib_probe::HierarchicalNSW<float>>(_ip_space.get(),
+                                                                           max_element, M, efConstruction);
+diff --git a/src/include/util/CPPIOUtil.hpp b/src/include/util/CPPIOUtil.hpp
+index 2ccd7a25..04d84708 100644
+--- a/src/include/util/CPPIOUtil.hpp
++++ b/src/include/util/CPPIOUtil.hpp
+@@ -2,24 +2,41 @@
+ // Created by Administrator on 2025/5/19.
+ //
+ 
+-#ifndef CPPIOUTIL_HPP
+-#define CPPIOUTIL_HPP
+-#include <vector>
+-#include <string>
+-
+-namespace VectorSetSearch {
+-std::vector<uint32_t> readQueryID(const std::string username, const std::string dataset) {
+-  char location[256];
+-  sprintf(location, "/home/%s/Dataset/multi-vector-retrieval/RawData/%s/document/queries.dev.tsv",
+-          username.c_str(), dataset.c_str());
+-
+-  std::vector<uint32_t> qID_l;
+-  std::ifstream file(location);
+-
+-  if (!file.is_open()) {
+-    std::cerr << "Error: Could not open the file!" << std::endl;
+-    exit(1);
+-  }
++#ifndef CPPIOUTIL_HPP
++#define CPPIOUTIL_HPP
++#include <cstdlib>
++#include <fstream>
++#include <iostream>
++#include <sstream>
++#include <vector>
++#include <string>
++
++namespace VectorSetSearch {
++inline std::string getDataRoot() {
++  const char* env = std::getenv("IGP_LOCAL_DATA_ROOT");
++  if (env != nullptr && env[0] != '\0') {
++    return std::string(env);
++  }
++  return ".";
++}
++
++inline std::vector<uint32_t> readQueryID(const std::string /*username*/,
++                                         const std::string dataset,
++                                         const uint32_t n_query) {
++  std::stringstream ss;
++  ss << getDataRoot() << "/RawData/" << dataset << "/document/queries.dev.tsv";
++  const std::string location = ss.str();
++
++  std::vector<uint32_t> qID_l;
++  std::ifstream file(location);
++
++  if (!file.is_open()) {
++    qID_l.reserve(n_query);
++    for (uint32_t qid = 0; qid < n_query; ++qid) {
++      qID_l.push_back(qid);
++    }
++    return qID_l;
++  }
+ 
+   std::string line;
+   while (getline(file, line)) {
+@@ -34,8 +51,8 @@ std::vector<uint32_t> readQueryID(const std::string username, const std::string
+     std::string id = line.substr(0, tab_pos);
+     qID_l.push_back(stoi(id));
+   }
+-
+-  return qID_l;
+-}
+-}
+-#endif //CPPIOUTIL_HPP
++
++  return qID_l;
++}
++}
++#endif //CPPIOUTIL_HPP

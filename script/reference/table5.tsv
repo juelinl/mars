@@ -1,0 +1,11 @@
+# Table 5: every cell as the paper measured it (see README.md next to this file).
+dataset	target	system	rel	qps
+lotte	relevance	lemur	0.6865	1774.2
+lotte	relevance	warp	0.6704	193.4
+lotte	relevance	mars	0.6865	7331.3
+hotpot	relevance	lemur	0.6619	348.5
+hotpot	relevance	warp	0.6142	288.3
+hotpot	relevance	mars	0.6637	4893
+msmarco	relevance	lemur	0.3896	1414.4
+msmarco	relevance	warp	0.3670	245.0
+msmarco	relevance	mars	0.3937	9937.3

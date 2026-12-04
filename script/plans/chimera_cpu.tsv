@@ -1,0 +1,14 @@
+# Table 4's Chimera-CPU rows: every process's configuration and setting as the paper measured it (see README.md next to this file).
+dataset	block	system	config	plan_row	target
+lotte	dram	mars	dram+full8+rabitq+docorder+dense+nofill	n48-k1800-s424 48 1800 424	0.95
+lotte	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n64-k1050-s300 64 1050 300	0.95
+lotte	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n147-k2500-s525 147 2500 525	0.99
+lotte	mem	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n64-k1050-s300 64 1050 300	0.95
+hotpot	dram	mars	dram+full8+rabitq+docorder+dense+nofill	n48-k8818-s1039 48 8818 1039	0.95
+hotpot	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n222-k4150-s1500 222 4150 1500	0.95
+hotpot	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n278-k13000-s1500 278 13000 1500	0.99
+hotpot	mem	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n222-k4150-s1500 222 4150 1500	0.95
+msmarco	dram	mars	dram+full8+rabitq+docorder+dense+nofill	n32-k1800-s424 32 1800 424	0.95
+msmarco	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n28-k2300-s424 28 2300 424	0.95
+msmarco	ssd	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n108-k4400-s700 108 4400 700	0.99
+msmarco	mem	mars	ssd+full8+rabitq+docorder+dense+nopagemates+nofill+percore	n28-k2300-s424 28 2300 424	0.95

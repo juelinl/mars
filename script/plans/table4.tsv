@@ -1,0 +1,26 @@
+# Table 4: every cell's configuration and setting as the paper measured it, Recall@100 >= 0.95 (see README.md next to this file).
+dataset	target	system	config	plan_row
+lotte	0.95	mars	dram	n32-k1800-c955 32 1800 0.955
+lotte	0.95	mars	hybrid	n37-k2400-c86 37 2400 0.86
+lotte	0.95	mars	ssd	n55-k900-c94 55 900 0.94
+lotte	0.95	lemur	F96	k6500e8000 6500 8000
+lotte	0.95	emvb	W96	n16_t0.4_d8000_o1000_q0.5 16 0.4 8000 1000 0.5
+lotte	0.95	gem	W96	g512e8000r2048 512 8000 2048
+lotte	0.95	igp	8bit/T48	p32k4000 32 4000
+lotte	0.95	plaid	4bit/T1-W48	c8t0.4n6144 8 0.4 6144
+hotpot	0.95	mars	dram	n57-k5200-c96 57 5200 0.96
+hotpot	0.95	mars	hybrid	n57-k5200-c96 57 5200 0.96
+hotpot	0.95	mars	ssd	n81-k3200-c95 81 3200 0.95
+hotpot	0.95	lemur	F96	k8000e8000 8000 8000
+hotpot	0.95	emvb	W96	n8_t0.4_d8000_o1000_q0.5 8 0.4 8000 1000 0.5
+hotpot	0.95	gem	W48	g64e16000r4096 64 16000 4096
+hotpot	0.95	igp	8bit/T48	p32k12000 32 12000
+hotpot	0.95	plaid	8bit/T2-W24	c8t0.4n4096 8 0.4 4096
+msmarco	0.95	mars	dram	n14-k3200-c95 14 3200 0.95
+msmarco	0.95	mars	hybrid	n18-k2650-c92 18 2650 0.92
+msmarco	0.95	mars	ssd	n24-k1400-c92 24 1400 0.92
+msmarco	0.95	lemur	F96	k11000e11000 11000 11000
+msmarco	0.95	emvb	W96	n4_t0.4_d4000_o1000_q0.5 4 0.4 4000 1000 0.5
+msmarco	0.95	gem	W96	g8192e16000r4096 8192 16000 4096
+msmarco	0.95	igp	8bit/T48	p32k4000 32 4000
+msmarco	0.95	plaid	4bit/T4-W12	c8t0.4n3072 8 0.4 3072

@@ -1,0 +1,7 @@
+# Figure 1 (MS MARCO, Recall@100 >= 0.95): every process's configuration and setting as the paper measured it (see README.md next to this file).
+dataset	panel	system	config	plan_row	bar
+msmarco	a	lemur	W48	k11000e11000 11000 11000	LEMUR
+msmarco	a	mars	dram+full8+rabitq+docorder+dense+nofill+profile+percore	n32-k1800-s424 32 1800 424	Chimera-CPU
+msmarco	a	mars	dram+full8+nofill+profile+percore	n32-k1800-s424 32 1800 424	MARS
+msmarco	b	mars	dram+full8	n14-k3200-c95 14 3200 0.95	MARS in DRAM: throughput
+msmarco	b	mars	ssd+full8+profile	n14-k3200-c95 14 3200 0.95	MARS on SSD: bytes per tier
