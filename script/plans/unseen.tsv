@@ -1,8 +1,0 @@
-# Section 7.7: the settings selected on held-out set 1, measured on held-out set 2, all SSD (see README.md next to this file).
-dataset	target	system	config	plan_row
-lotte	0.95	mars	ssd	n73-k900-c94 73 900 0.94
-lotte	0.98	mars	ssd	n111-k1400-c97 111 1400 0.97
-hotpot	0.95	mars	ssd	n81-k3200-c95 81 3200 0.95
-hotpot	0.98	mars	ssd	n147-k4150-c98 147 4150 0.98
-msmarco	0.95	mars	ssd	n42-k1150-c95 42 1150 0.95
-msmarco	0.98	mars	ssd	n64-k2200-c97 64 2200 0.97

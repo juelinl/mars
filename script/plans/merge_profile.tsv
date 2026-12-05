@@ -1,5 +1,0 @@
-# Section 7.3's merge profiling: each corpus's setting (see README.md next to this file).
-dataset	plan_row
-lotte	n48-k1800-s424 48 1800 424
-hotpot	n48-k8818-s1039 48 8818 1039
-msmarco	n32-k1800-s424 32 1800 424

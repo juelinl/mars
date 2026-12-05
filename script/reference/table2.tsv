@@ -1,5 +1,0 @@
-# Tables 2 and 3: storage for document embeddings and the corpora, as the paper prints them (see README.md next to this file).
-dataset	fp32_doc_gib	int8_token_gib	documents	tokens	eval_queries	heldout1	heldout2
-lotte	1.2	31.7	2.43 M	266 M	2931	3000	3000
-hotpot	2.5	33.7	5.23 M	283 M	7405	3000	2447
-msmarco	4.2	71.1	8.84 M	597 M	6980	3000	3000

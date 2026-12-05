@@ -1,0 +1,10 @@
+# tier file	bytes crc32c (golden_test --update)
+base/flat/1bit.8-aligned-nofactor-ordered.bin	126976 8bb70dac
+base/ivf/1bit.leaf-ordered-aligned-nofactor.bin	188416 0b125a98
+base/residual/8bit-hi.grouped-ordered.bin	528384 3cde7abf
+base/residual/8bit-lo.grouped-ordered.bin	495616 6e7837ff
+documents.bin	1220 542d1d65
+orders/doc.doc.u32	1216 b61ec3ae
+orders/ivf.ivf.u32	256 8106bdf5
+rotation.bin	117 4b905fc7
+router/leaves.sq8.bin	13408 1361bac5

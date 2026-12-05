@@ -1,7 +1,0 @@
-# Table 8 and Section 7.10: each corpus's index size and build cost as the paper measured them (see README.md next to this file).
-dataset	router_gib	filter_gib	rerank_gib	total_gib	build_s	build_gib	planes_s	planes_gib
-lotte	0.13	12.32	36.09	48.54	173.4	16.2	5.4	2.24
-hotpot	0.13	12.10	41.59	53.81	189.1	18.9	7.7	2.46
-msmarco	0.13	24.81	84.98	109.92	365.7	36.4	14.5	2.77
-wiki	0.49	107.4	335.8	443.7	1664.32	142.6	50.14	3.72
-msmarco2	1.95	296.8	1135.3	1434.0	6657.1	483.4	315.2	12.92

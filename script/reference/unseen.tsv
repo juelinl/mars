@@ -1,8 +1,0 @@
-# Section 7.7: Recall@100 on held-out set 2 as the paper measured it (see README.md next to this file).
-dataset	target	r100
-lotte	0.95	0.9515
-lotte	0.98	0.9806
-hotpot	0.95	0.9507
-hotpot	0.98	0.9794
-msmarco	0.95	0.9548
-msmarco	0.98	0.9817

@@ -1,8 +1,0 @@
-# Figure 7: the error-model replays, one all-DRAM setting per corpus (Table 4's 0.95 setting), as the paper ran them (see README.md next to this file).
-dataset	dump	config	plan_row
-lotte	kr	dram+dumpshortlist	n32-k1800-s1800 32 1800 1800
-lotte	cov	dram+dumpintervals	n32-k1800-c955 32 1800 0.955
-hotpot	kr	dram+dumpshortlist	n57-k5200-s5200 57 5200 5200
-hotpot	cov	dram+dumpintervals	n57-k5200-c96 57 5200 0.96
-msmarco	kr	dram+dumpshortlist	n14-k3200-s3200 14 3200 3200
-msmarco	cov	dram+dumpintervals	n14-k3200-c95 14 3200 0.95
