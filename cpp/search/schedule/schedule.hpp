@@ -75,9 +75,8 @@ pass sequential(const request& r,
 // How lanes get their threads.
 struct lane_options {
     size_t lanes = 1, lane_threads = 1;
-    // The shared worker pool (exec backend pool); null: an OpenMP team per lane.
+    // The worker pool the lanes share; null: each lane's team has a pool of its own.
     exec::pool* pool = nullptr;
-    bool lane_pin = false;     // OpenMP: pin lane l's team to CPUs [l*T, (l+1)*T)
     bool exec_pin = false;     // pool: pin lane l's caller thread to CPU l
     bool oldest_first = true;  // pool: the oldest query in flight gets free workers first
     // Open loop: one arrival offset per batch row (ms from the pass start, nondecreasing; e.g.

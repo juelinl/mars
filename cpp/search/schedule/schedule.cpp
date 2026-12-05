@@ -1,6 +1,5 @@
 // The scheduling policies of schedule.hpp.
 #include "search/schedule/schedule.hpp"
-#include <omp.h>
 #include <atomic>
 #include <chrono>
 #include <exception>
@@ -73,21 +72,9 @@ pass lanes(const request& request, const batch& batch, const lane_options& optio
     std::vector<std::thread> workers;
     for (size_t l = 0; l < options.lanes; ++l)
         workers.emplace_back([&, l] {
-            // OpenMP code on this lane's thread uses lane_threads threads.
-            omp_set_dynamic(0);
-            omp_set_num_threads(int(options.lane_threads));
             auto team = options.pool
                             ? std::make_unique<exec::team>(*options.pool, options.lane_threads)
                             : std::make_unique<exec::team>(options.lane_threads);
-            if (options.lane_pin) {
-                // The OpenMP backend keeps this lane's team threads, so pinning each once holds
-                // for the whole run.
-                const auto cpus = exec::allowed_cpus();
-                team->run([&](exec::region& region) {
-                    exec::pin_current_thread(
-                        cpus[(l * options.lane_threads + region.worker()) % cpus.size()]);
-                });
-            }
             // The lane's caller thread on CPU l; the pool's workers follow the callers.
             if (options.pool && options.exec_pin) {
                 const auto cpus = exec::allowed_cpus();

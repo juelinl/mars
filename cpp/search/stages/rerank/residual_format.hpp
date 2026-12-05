@@ -12,9 +12,9 @@
 #include <string>
 #include <system_error>
 #include <vector>
-#include "core/block_hash.hpp"
 #include "core/quantization.hpp"
 #include "search/one_bit_index.hpp"
+#include "storage/block_hash.hpp"
 
 namespace mars::search::residual_format {
 using Clock = std::chrono::steady_clock;
@@ -106,8 +106,8 @@ inline void write_at(int fd, const void* data, size_t bytes, uint64_t offset) {
     }
 }
 
-inline uint64_t hash_bytes(const void* ptr, size_t n) {
-    return block_hash(ptr, n);
+inline uint64_t hash_bytes(const void* ptr, size_t n, const exec::team& team) {
+    return block_hash(ptr, n, team);
 }
 
 // n rounded up to whole pages.
@@ -117,9 +117,9 @@ inline uint64_t align_page(uint64_t n) {
 
 // The index's sizes and the hashes of its document mapping and rotation; the sign hash is left 0.
 // Cheap, and needs no document codes.
-file_header shape_identity(const tier_source& source);
+file_header shape_identity(const tier_source& source, const exec::team& team);
 // shape_identity plus the hash of every one-bit code (reads all codes, so it is slow).
-file_header identity(const tier_source& source);
+file_header identity(const tier_source& source, const exec::team& team);
 // One token's record from its rotated row x (dim floats) and its sign bits (`resident`):
 // dim * bits / 8 code bytes, then the float scale. 4-bit codes use the rerank kernels' nibble
 // layout (ip16_fxu4); 8-bit codes take one byte per dimension. Throws if x's signs differ from

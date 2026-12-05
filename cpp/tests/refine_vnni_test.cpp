@@ -27,6 +27,7 @@
 #include "search/one_bit_index.hpp"
 #include "search/stages/doc_filter/flat_store.hpp"
 #include "tests/test_index.hpp"
+#include "tests/test_team.hpp"
 using namespace mars;
 using namespace mars::kernels;
 using namespace fmt::literals;
@@ -220,8 +221,8 @@ int main() {
             {
                 const std::string name = "8-aligned-nofactor";
                 const std::string path = std::string(directory) + "/flat-" + std::to_string(pd);
-                search::build_disk_flat(index, path);
-                search::flat_store store(path, index);
+                search::build_disk_flat(index, path, mars::test::loading_team());
+                search::flat_store store(path, index, mars::test::loading_team());
                 for (size_t qbits : {8}) {  // the flat store's refinement query is 8-bit
                     store.use_refine(refine_kernel::kVnni);
                     refine_tables tables;

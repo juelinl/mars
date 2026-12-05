@@ -45,23 +45,26 @@ namespace search {
 // earlier builds could write, are refused).
 
 // The whole flat file of an in-memory index (`source` with its codes), with its records in `order`.
-// identity: index_identity(source). ivf_identity: the fingerprint of the index's
+// identity: index_identity(source, team). ivf_identity: the fingerprint of the index's
 // persisted IVF, which the header names. The buffer is a whole number of pages.
 io::byte_buffer flat_image(const tier_source& source,
                            const std::vector<uint32_t>& order,
                            const std::array<uint64_t, 7>& identity,
                            uint64_t ivf_identity);
-// flat_image of `index` (its codes and its IVF fingerprint) written to `output`, with its records in `order` or document order.
-// Writes to a .partial file renamed when complete, and refuses to overwrite.
+// flat_image of `index` (its codes and its IVF fingerprint, hashed on `team`) written to
+// `output`, with its records in `order` or document order. Writes to a .partial file renamed when
+// complete, and refuses to overwrite.
 void build_disk_flat(const one_bit_index& index,
                      const std::string& output,
+                     const exec::team& team,
                      const std::vector<uint32_t>* order = nullptr);
 
 // The flat tier of one index at serving time. Configure it (use_fetch, use_refine,
 // load_resident) before workers start; scoring calls are const and run on any worker.
 class flat_store {
 public:
-    // Validates the file's identity against `source` and opens it for O_DIRECT reads. full:
+    // Validates the file's identity against `source` (hashing on `team`) and opens it for
+    // O_DIRECT reads. full:
     // hashes source.codes, which must be present (an in-memory index). lean: checks only the
     // shape, the document mapping and the rotation, as a searcher does; the codes' hash and the
     // IVF fingerprint the file records then verify the other tier files.
@@ -69,7 +72,10 @@ public:
         kFull,
         kLean
     };
-    flat_store(const std::string& path, const tier_source& source, verify mode = verify::kFull);
+    flat_store(const std::string& path,
+               const tier_source& source,
+               const exec::team& team,
+               verify mode = verify::kFull);
     // How records are read (io/fetch.hpp; default inline io_uring).
     void use_fetch(const io::fetch_config& config);
     const io::fetch_config& fetch() const;
@@ -139,8 +145,8 @@ public:
     // Writes the sign words of a record's tokens in token order: doc_len x padded/8 bytes.
     void unpack_signs(size_t doc, const uint8_t* record, uint8_t* output) const;
     // Flat tier in DRAM: reads the whole file once. fetch_and_score then scores records in memory,
-    // without reads, and its records point into the loaded file.
-    void load_resident();
+    // without reads, and its records point into the loaded file. The reads run on `team`.
+    void load_resident(const exec::team& team);
     bool resident() const;
     size_t resident_bytes() const;
     // doc's record in the loaded file (load_resident); nullptr for an empty document.

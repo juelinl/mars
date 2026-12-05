@@ -85,7 +85,7 @@ void pool::finish(job& task) {
 void pool::run(size_t slots, uint64_t priority, void (*invoke)(void*, size_t), void* context) {
     if (!slots)
         return;
-    if (slots > 255)
+    if (slots > kMaxSlots)
         throw std::invalid_argument("exec::pool supports at most 255 slots per job");
     jobs_.fetch_add(1, std::memory_order_relaxed);
     const bool shared = slots > 1 && !threads_.empty();

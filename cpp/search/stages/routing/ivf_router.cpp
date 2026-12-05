@@ -43,7 +43,7 @@ struct reader {
 };
 }  // namespace
 
-ivf_router::ivf_router(const std::string& path) {
+ivf_router::ivf_router(const std::string& path, const exec::team& team) {
     reader input(path);
     char magic[sizeof(kIvfRouterMagic)];
     input.read(magic, sizeof(magic));
@@ -103,29 +103,32 @@ ivf_router::ivf_router(const std::string& path) {
     leaf_add_.assign(slots, 0);
     leaf_scale_.assign(slots, 0);
     leaf_ids_.assign(slots, 0);
-    // Coarse clusters fill disjoint slots, so they are filled on all threads. Coarse cluster c's leaves are entries
+    // Coarse clusters fill disjoint slots, so they are filled on the team. Coarse cluster c's leaves are entries
     // [first[c], first[c + 1]) of `ids`.
     std::vector<size_t> first(clusters + 1, 0);
     for (size_t c = 0; c < clusters; ++c)
         first[c + 1] = first[c] + sizes_[c];
-#pragma omp parallel for schedule(dynamic, 256)
-    for (size_t c = 0; c < clusters; ++c)
-        for (size_t i = 0, j = first[c]; i < sizes_[c]; ++i, ++j) {
-            const uint32_t id = ids[j];
-            const size_t at = j;
-            const size_t slot = first_slot_[c] + i, block = slot / 16, lane = slot % 16;
-            int8_t* out = leaf_codes_.data() + block * kernels::leaf_int8::block_bytes(dim);
-            int32_t sum = 0;
-            for (size_t d = 0; d < dim; ++d) {
-                const int8_t v = codes[at * dim + d];
-                out[(d / 4) * 64 + lane * 4 + d % 4] = v;
-                sum += v;
+    team.for_each(
+        clusters,
+        [&](size_t c, size_t) {
+            for (size_t i = 0, j = first[c]; i < sizes_[c]; ++i, ++j) {
+                const uint32_t id = ids[j];
+                const size_t at = j;
+                const size_t slot = first_slot_[c] + i, block = slot / 16, lane = slot % 16;
+                int8_t* out = leaf_codes_.data() + block * kernels::leaf_int8::block_bytes(dim);
+                int32_t sum = 0;
+                for (size_t d = 0; d < dim; ++d) {
+                    const int8_t v = codes[at * dim + d];
+                    out[(d / 4) * 64 + lane * 4 + d % 4] = v;
+                    sum += v;
+                }
+                leaf_sums_[slot] = sum;
+                leaf_add_[slot] = norm2[at] + 2 * coarse_dot[at];
+                leaf_scale_[slot] = scale[at];
+                leaf_ids_[slot] = id;
             }
-            leaf_sums_[slot] = sum;
-            leaf_add_[slot] = norm2[at] + 2 * coarse_dot[at];
-            leaf_scale_[slot] = scale[at];
-            leaf_ids_[slot] = id;
-        }
+        },
+        256);
 }
 
 void ivf_router::set_leaf_kernel(kernels::leaf_int8::kernel kernel) {

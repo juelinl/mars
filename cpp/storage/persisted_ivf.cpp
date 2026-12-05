@@ -17,10 +17,11 @@
 #include <numeric>
 #include <stdexcept>
 #include <system_error>
-#include "core/block_hash.hpp"
+#include "exec/team.hpp"
 #include "io/bulk_read.hpp"
 #include "io/load_steps.hpp"
 #include "io/striped_file.hpp"
+#include "storage/block_hash.hpp"
 
 namespace mars::storage {
 namespace {
@@ -104,7 +105,7 @@ uint64_t payload_size(uint64_t tokens, uint64_t stride) {
 
 // The IVF's identity: the source's arrays and its rotation (the image of each basis vector),
 // hashed. Throws unless the source is complete and consistent.
-uint64_t fingerprint(const ivf_source& source) {
+uint64_t fingerprint(const ivf_source& source, const exec::team& team) {
     if (!source.has_ivf || !source.rotate || !source.num_tokens || !source.dim ||
         source.dim > source.padded_dim || source.padded_dim % 64 || source.padded_dim > 1024 ||
         source.codes.size() != source.num_tokens * (source.padded_dim / 8) ||
@@ -121,7 +122,7 @@ uint64_t fingerprint(const ivf_source& source) {
     // Each array's block_hash, chained.
     uint64_t hash = 14695981039346656037ULL;
     auto append = [&](const void* data, size_t bytes) {
-        const uint64_t part = block_hash(data, bytes);
+        const uint64_t part = block_hash(data, bytes, team);
         hash = fnv1a(&part, sizeof(part), hash);
     };
     auto append_all = [&](auto span) {
@@ -259,6 +260,7 @@ struct persisted_ivf::impl {
     impl(const std::string& path,
          const ivf_source& index,
          ivf_backend mode,
+         const exec::team& team,
          bool direct,
          bool defer,
          const uint64_t* expected)
@@ -271,7 +273,7 @@ struct persisted_ivf::impl {
             if (header.num_tokens != index.num_tokens || header.dim != index.dim ||
                 header.padded_dim != index.padded_dim || header.num_docs != index.num_docs ||
                 header.num_leaves != index.num_leaves ||
-                header.identity != (expected ? *expected : fingerprint(index)))
+                header.identity != (expected ? *expected : fingerprint(index, team)))
                 throw std::runtime_error("persisted IVF/index identity mismatch");
             if (header.bytes != meta.size() || header.bytes % kPage ||
                 header.data_begin !=
@@ -330,14 +332,14 @@ struct persisted_ivf::impl {
             if (total != index.num_tokens)
                 throw std::runtime_error("IVF leaf counts do not cover the index");
             if (!defer)
-                activate();
+                activate(team);
         } catch (...) {
             meta = io::striped_handle();
             throw;
         }
     }
 
-    void activate() {
+    void activate(const exec::team& team) {
         if (active)
             return;
         if (backend == ivf_backend::kPartition) {
@@ -405,11 +407,16 @@ struct persisted_ivf::impl {
                                end = entries[order[cuts[chunk_index + 1] - 1]].offset +
                                      bytes[order[cuts[chunk_index + 1] - 1]];
                 auto t0 = std::chrono::steady_clock::now();
-                io::bulk_read(path_, begin, chunk.data(), end - begin);
+                io::bulk_read(path_, begin, chunk.data(), end - begin, team);
                 auto t1 = std::chrono::steady_clock::now();
-#pragma omp parallel for schedule(dynamic, 64)
-                for (size_t i = cuts[chunk_index]; i < cuts[chunk_index + 1]; ++i)
-                    check(order[i], chunk.data() + (entries[order[i]].offset - begin));
+                const size_t first = cuts[chunk_index];
+                team.for_each(
+                    cuts[chunk_index + 1] - first,
+                    [&](size_t j, size_t) {
+                        const uint32_t leaf = order[first + j];
+                        check(leaf, chunk.data() + (entries[leaf].offset - begin));
+                    },
+                    64);
                 auto t2 = std::chrono::steady_clock::now();
                 read_ms += std::chrono::duration<double, std::milli>(t1 - t0).count();
                 copy_ms += std::chrono::duration<double, std::milli>(t2 - t1).count();
@@ -426,17 +433,18 @@ struct persisted_ivf::impl {
 persisted_ivf::persisted_ivf(const std::string& path,
                              const ivf_source& index,
                              ivf_backend mode,
+                             const exec::team& team,
                              bool direct,
                              bool defer,
                              const uint64_t* expected_identity)
-    : state_(std::make_unique<impl>(path, index, mode, direct, defer, expected_identity)) {}
+    : state_(std::make_unique<impl>(path, index, mode, team, direct, defer, expected_identity)) {}
 
-uint64_t ivf_fingerprint(const ivf_source& source) {
-    return fingerprint(source);
+uint64_t ivf_fingerprint(const ivf_source& source, const exec::team& team) {
+    return fingerprint(source, team);
 }
 
-void persisted_ivf::load_payload() {
-    state_->activate();
+void persisted_ivf::load_payload(const exec::team& team) {
+    state_->activate(team);
 }
 
 persisted_ivf::~persisted_ivf() = default;

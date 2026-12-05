@@ -23,6 +23,7 @@
 #include "search/stages/ivf_scan/scan_profile.hpp"
 #include "search/stages/ivf_scan/shared_leaf_view.hpp"
 #include "tests/test_index.hpp"
+#include "tests/test_team.hpp"
 using namespace mars;
 using namespace mars::kernels;
 using namespace mars::search;
@@ -189,7 +190,7 @@ int main(int argc, char** argv) {
                 source.padded_dim = index.shape.padded_dim;
                 source.num_docs = index.shape.num_docs;
                 source.num_leaves = sizes.size();
-                source.identity = storage::ivf_fingerprint(index);
+                source.identity = storage::ivf_fingerprint(index, mars::test::loading_team());
                 source.tokens.assign(sizes.begin(), sizes.end());
                 source.payload = [&](size_t c, storage::ivf_leaf_buffer& buf) {
                     buf.tokens = sizes[c];
@@ -227,7 +228,8 @@ int main(int argc, char** argv) {
             }
             std::vector<grouped_candidate> oracle;
             for (auto mode : {storage::ivf_backend::kResident, storage::ivf_backend::kPartition}) {
-                auto file = std::make_shared<storage::persisted_ivf>(path, index, mode, true);
+                auto file = std::make_shared<storage::persisted_ivf>(
+                    path, index, mode, mars::test::loading_team(), true);
                 ivf_store cache(index.shape, *file);
                 cache.configure(scan_config_from_settings());
                 use_threads(1);
@@ -340,7 +342,7 @@ int main(int argc, char** argv) {
             auto bad = path + ".bad";
             std::filesystem::copy_file(path, bad);
             auto broken = std::make_shared<storage::persisted_ivf>(
-                bad, index, storage::ivf_backend::kPartition, true);
+                bad, index, storage::ivf_backend::kPartition, mars::test::loading_team(), true);
             ivf_store bad_cache(index.shape, *broken);
             bad_cache.configure(scan_config_from_settings());
             std::filesystem::resize_file(bad, 4096);
@@ -355,7 +357,7 @@ int main(int argc, char** argv) {
                                       {timing});
             });
             auto good = std::make_shared<storage::persisted_ivf>(
-                path, index, storage::ivf_backend::kPartition, true);
+                path, index, storage::ivf_backend::kPartition, mars::test::loading_team(), true);
             ivf_store good_cache(index.shape, *good);
             good_cache.configure(scan_config_from_settings());
             equal(oracle,

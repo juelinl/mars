@@ -6,6 +6,7 @@
 #include <cstring>
 #include <stdexcept>
 #include <system_error>
+#include "exec/team.hpp"
 
 namespace fs = std::filesystem;
 
@@ -199,8 +200,9 @@ hkm_sample sample_spill::sample() {
     auto blocks_of = [=](const std::string& path,
                          const std::function<void(size_t, uint8_t*)>& part) {
         io::byte_buffer buf[2] = {io::byte_buffer(B * rb), io::byte_buffer(B * rb)};
+        const exec::team readers(16);  // one block in flight at a time
         auto read = [&](size_t k) {
-            io::bulk_read(path, k * B * rb, buf[k % 2].data(), block_bytes(k), 16);
+            io::bulk_read(path, k * B * rb, buf[k % 2].data(), block_bytes(k), readers);
         };
         auto next = std::async(std::launch::async, read, size_t(0));
         for (size_t k = 0; k < blocks; ++k) {

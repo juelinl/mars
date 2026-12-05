@@ -46,7 +46,10 @@ namespace {
 constexpr size_t kPrefetchAhead = 2;
 }  // namespace
 
-searcher::searcher(const serving_inputs& inputs, const engine_config& config) : config_(config) {
+searcher::searcher(const serving_inputs& inputs,
+                   const engine_config& config,
+                   const exec::team& loading)
+    : config_(config) {
     const auto load_start = std::chrono::steady_clock::now();
     for (const auto* file : {&inputs.rotation,
                              &inputs.doclens,
@@ -75,7 +78,7 @@ searcher::searcher(const serving_inputs& inputs, const engine_config& config) : 
     {
         namespace leaf = kernels::leaf_int8;
         const leaf::kernel kernel = config.router_leaf_kernel.value_or(leaf::best_available());
-        auto native = std::make_unique<search::ivf_router>(inputs.router_leaves);
+        auto native = std::make_unique<search::ivf_router>(inputs.router_leaves, loading);
         native->set_leaf_kernel(kernel);
         // An explicit coarse kernel is checked against this CPU by name.
         native->set_coarse(search::ivf_coarse::named(
@@ -90,7 +93,7 @@ searcher::searcher(const serving_inputs& inputs, const engine_config& config) : 
     router_step.stop();
     using verify = search::flat_store::verify;
     io::load_timer flat_open("flat.open");
-    flat_ = std::make_unique<search::flat_store>(inputs.flat, source, verify::kLean);
+    flat_ = std::make_unique<search::flat_store>(inputs.flat, source, loading, verify::kLean);
     flat_open.stop();
     if (!flat_->ivf_identity())
         throw std::invalid_argument(
@@ -100,20 +103,20 @@ searcher::searcher(const serving_inputs& inputs, const engine_config& config) : 
     kernels_ = kernels::plan_kernels(config.kernels);
     flat_->use_refine(kernels_.refine, kPrefetchAhead);
     if (config.flat == placement::kDram) {
-        flat_->load_resident();
+        flat_->load_resident(loading);
         log_info(">>> Flat resident: {bytes} bytes", "bytes"_a = flat_->resident_bytes());
     }
     // The residual's two planes, where residual_backend says, and the 8-bit scorer of the records
     // rebuilt from them.
     io::load_timer residual_open("residual.open");
     auto open_plane = [&](const std::string& path, const char* name) {
-        auto plane =
-            std::make_unique<search::residual_store>(path, source, flat_->signs_identity());
+        auto plane = std::make_unique<search::residual_store>(
+            path, source, flat_->signs_identity(), loading);
         plane->use_kernel(kernels_.rerank);
         plane->use_prefetch(kPrefetchAhead);
         plane->use_fetch(fetch);
         if (config.residual == placement::kDram) {
-            plane->load_resident();
+            plane->load_resident(loading);
             log_info(">>> Residual {plane} plane resident: {bytes} bytes",
                      "plane"_a = name,
                      "bytes"_a = plane->resident_bytes());
@@ -144,11 +147,12 @@ searcher::searcher(const serving_inputs& inputs, const engine_config& config) : 
         inputs.ivf,
         shape_source(shape_),
         config.ivf == placement::kSsd ? backend::kPartition : backend::kResident,
+        loading,
         config.ivf == placement::kSsd,  // SSD reads with O_DIRECT
         true,
         &flat_ivf);
     ivf_open.stop();
-    persisted_->load_payload();
+    persisted_->load_payload(loading);
     io::load_timer ivf_step("stage1");
     ivf_ = std::make_unique<search::ivf_store>(shape_, *persisted_);
     ivf_->configure({config.scan, fetch});

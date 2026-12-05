@@ -22,19 +22,19 @@
 #include <numeric>
 #include <stdexcept>
 #include <system_error>
-#include "core/block_hash.hpp"
 #include "core/ordered_sum.hpp"
 #include "core/quantization.hpp"
 #include "core/rabitq/space.hpp"
 #include "io/striped_file.hpp"
 #include "search/one_bit_index.hpp"
 #include "search/stages/rerank/residual_store.hpp"
+#include "storage/block_hash.hpp"
 
 using namespace fmt::literals;
 
 namespace mars::search {
 namespace residual_format {
-file_header shape_identity(const tier_source& source) {
+file_header shape_identity(const tier_source& source, const exec::team& team) {
     const uint16_t endian = 1;
     if (*reinterpret_cast<const uint8_t*>(&endian) != 1)
         throw std::runtime_error("disk residual format requires little-endian host");
@@ -53,7 +53,8 @@ file_header shape_identity(const tier_source& source) {
     h.padded_dim = source.shape.padded_dim;
     h.num_docs = source.shape.num_docs;
     h.mapping = hash_bytes(source.shape.document_offsets.data(),
-                           source.shape.document_offsets.size() * sizeof(doc_offset_t));
+                           source.shape.document_offsets.size() * sizeof(doc_offset_t),
+                           team);
     // The rotation's identity: the hash of every rotated basis vector.
     std::vector<float> basis(source.shape.dim), rotated(source.shape.dim * source.shape.padded_dim);
     for (size_t d = 0; d < source.shape.dim; ++d) {
@@ -61,15 +62,15 @@ file_header shape_identity(const tier_source& source) {
         source.rotation.rotate(basis.data(), rotated.data() + d * source.shape.padded_dim);
         basis[d] = 0;
     }
-    h.rotation = hash_bytes(rotated.data(), rotated.size() * sizeof(float));
+    h.rotation = hash_bytes(rotated.data(), rotated.size() * sizeof(float), team);
     return h;
 }
 
-file_header identity(const tier_source& source) {
-    auto h = shape_identity(source);
+file_header identity(const tier_source& source, const exec::team& team) {
+    auto h = shape_identity(source, team);
     if (source.codes.size() != source.shape.num_tokens * source.shape.padded_dim / 8)
         throw std::runtime_error("disk residual identity needs the index's 1-bit codes");
-    h.signs = hash_bytes(source.codes.data(), source.codes.size());
+    h.signs = hash_bytes(source.codes.data(), source.codes.size(), team);
     return h;
 }
 
@@ -206,13 +207,13 @@ page_plan plan_pages(const std::vector<uint64_t>& doc_bytes, const std::vector<u
 
 using namespace residual_format;
 
-std::array<uint64_t, 7> index_identity(const tier_source& source) {
-    const auto h = identity(source);
+std::array<uint64_t, 7> index_identity(const tier_source& source, const exec::team& team) {
+    const auto h = identity(source, team);
     return {h.num_tokens, h.dim, h.padded_dim, h.num_docs, h.signs, h.mapping, h.rotation};
 }
 
-std::array<uint64_t, 7> index_shape_identity(const tier_source& source) {
-    const auto h = shape_identity(source);
+std::array<uint64_t, 7> index_shape_identity(const tier_source& source, const exec::team& team) {
+    const auto h = shape_identity(source, team);
     return {h.num_tokens, h.dim, h.padded_dim, h.num_docs, 0, h.mapping, h.rotation};
 }
 

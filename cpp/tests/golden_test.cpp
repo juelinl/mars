@@ -31,6 +31,7 @@
 #include "golden_corpus.hpp"
 #include "search/searcher.hpp"
 #include "storage/bundle.hpp"
+#include "tests/test_team.hpp"
 namespace fs = std::filesystem;
 using namespace mars;
 using namespace fmt::literals;
@@ -156,7 +157,7 @@ int main(int argc, char** argv) {
             config.router_coarse = search::ivf_coarse::backend::kFp32;
             config.router_leaf_kernel = leaf_kernel;
             config.kernels = {"lut", "blocked"};
-            const search::searcher s(bundle.inputs, config);
+            const search::searcher s(bundle.inputs, config, mars::test::loading_team());
             std::map<std::string, std::string> out;
             for (const auto& st : settings) {
                 auto query = search::setting(kK, st.nprobe, st.k_doc, st.c_shortlist);

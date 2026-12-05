@@ -1,6 +1,6 @@
 #pragma once
 // exec::team: the workers one query runs on, passed explicitly to every parallel stage instead
-// of read from OpenMP's per-thread settings.
+// of read from global thread settings.
 //
 //   team.for_each(n, [&](size_t i, size_t worker) {...});   // dynamic loop
 //   team.for_blocks(n, [&](size_t i, size_t worker) {...}); // contiguous blocks
@@ -21,13 +21,11 @@
 // Scratch types for local and shared must be dedicated structs: two uses of one type share a
 // slot.
 //
-// Two backends. team(workers) runs each call as one OpenMP parallel region of size() threads.
-// The region must get exactly that many, so a nested call, which OpenMP runs on one thread, is
-// an error. team(pool, workers) posts each call as one exec::pool job, and the caller runs slots
-// too (see pool.hpp). Shared loops use an atomic counter with either backend. A call on one
-// worker (a one-thread team, or run_on(1)) runs inline on the caller with either backend: no
-// pool job, no lock, no OpenMP region.
-#include <omp.h>
+// Every call is one exec::pool job, and the caller runs slots too (see pool.hpp): team(pool,
+// workers) shares a pool with other teams (the queries' lanes), team(workers) owns one of
+// workers - 1 threads (loading an index, tests). A call on one worker (a one-thread team, or
+// run_on(1)) runs inline on the caller: no pool job, no lock. A call runs on at most
+// pool::kMaxSlots workers.
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -166,22 +164,27 @@ private:
 
 class team {
 public:
-    // OpenMP backend.
-    explicit team(size_t workers) : workers_(workers), locals_(workers) {
-        if (!workers)
-            throw std::invalid_argument("a team needs at least one worker");
+    // A team with its own pool: the caller and workers - 1 threads, which live as long as the
+    // team.
+    explicit team(size_t workers) : team(nullptr, workers) {
+        if (workers > 1) {
+            pool::options options;
+            options.workers = std::min(workers, pool::kMaxSlots) - 1;
+            owned_ = std::make_unique<pool>(options);
+            pool_ = owned_.get();
+        }
     }
 
-    // Pool backend: calls run on the caller plus free workers of `pool`.
-    team(pool& shared, size_t workers) : team(workers) { pool_ = &shared; }
+    // Calls run on the caller plus free workers of `shared`.
+    team(pool& shared, size_t workers) : team(&shared, workers) {}
 
     team(const team&) = delete;
     team& operator=(const team&) = delete;
 
     size_t size() const { return workers_; }
 
-    // Pool backend: lower values get free workers first. With the query's admission order, the
-    // oldest query in flight goes first.
+    // Lower values get free workers first. With the query's admission order, the oldest query in
+    // flight goes first.
     void set_priority(uint64_t priority) { priority_ = priority; }
 
     // body(region&) once for every worker index, concurrently as far as the backend provides
@@ -196,7 +199,7 @@ public:
     // region::size(), not size().
     template <class F>
     void run_on(size_t slots, F&& body) const {
-        const size_t used = std::max<size_t>(1, std::min(slots, workers_));
+        const size_t used = std::max<size_t>(1, std::min({slots, workers_, pool::kMaxSlots}));
         detail::failure failure;
         detail::loop_counters loops;
         auto slot = [&](size_t worker) {
@@ -209,25 +212,15 @@ public:
         };
         if (used == 1) {
             // One worker: the caller runs it inline, with no pool job (whose record and open
-            // list take the pool's mutex, shared by every lane) and no OpenMP region.
+            // list take the pool's mutex, shared by every lane).
             slot(0);
-        } else if (pool_) {
+        } else {
             using slot_fn = decltype(slot);
             pool_->run(
                 used,
                 priority_,
                 [](void* context, size_t worker) { (*static_cast<slot_fn*>(context))(worker); },
                 &slot);
-        } else {
-            const int threads = int(used);
-#pragma omp parallel num_threads(threads)
-            {
-                if (omp_get_num_threads() == threads)
-                    slot(size_t(omp_get_thread_num()));
-                else if (omp_get_thread_num() == 0)
-                    failure.record(std::make_exception_ptr(std::logic_error(
-                        "exec::team: region got fewer threads than workers (nested call?)")));
-            }
         }
         failure.rethrow();
     }
@@ -276,6 +269,12 @@ private:
         detail::slots slots;
     };
 
+    team(pool* shared, size_t workers) : pool_(shared), workers_(workers), locals_(workers) {
+        if (!workers)
+            throw std::invalid_argument("a team needs at least one worker");
+    }
+
+    std::unique_ptr<pool> owned_;  // team(workers): its own pool
     pool* pool_ = nullptr;
     uint64_t priority_ = 0;
     size_t workers_;

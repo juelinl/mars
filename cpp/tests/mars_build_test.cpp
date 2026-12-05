@@ -21,6 +21,7 @@
 #include "search/stages/rerank/residual_store.hpp"
 #include "search/stages/routing/ivf_router.hpp"
 #include "storage/bundle.hpp"
+#include "tests/test_team.hpp"
 namespace fs = std::filesystem;
 using namespace mars;
 using namespace fmt::literals;
@@ -116,7 +117,7 @@ int main() {
               "overwrote a finished bundle");
 
         {
-            search::ivf_router router(b.tier_file("router_leaves"));
+            search::ivf_router router(b.tier_file("router_leaves"), mars::test::loading_team());
             check(router.leaves() == 40 && router.clusters() == 6, "router shape");
         }
 
@@ -152,19 +153,24 @@ int main() {
             auto rotation_file = load_rotation_file(b.file("rotation.bin"));
             rotation_file.shape.set_document_lengths(load_doclens(b.file("documents.bin")));
             const tier_source source{rotation_file.shape, rotation_file.rotation};
-            const search::flat_store flat(
-                b.tier_file("flat"), source, search::flat_store::verify::kLean);
+            const search::flat_store flat(b.tier_file("flat"),
+                                          source,
+                                          mars::test::loading_team(),
+                                          search::flat_store::verify::kLean);
             const uint64_t signs = flat.signs_identity();
             for (const char* plane : {"residual_hi", "residual_lo"}) {
-                search::residual_store x(b.tier_file(plane), source, signs);
-                search::residual_store y(b3.tier_file(plane), source, signs);
+                search::residual_store x(
+                    b.tier_file(plane), source, signs, mars::test::loading_team());
+                search::residual_store y(
+                    b3.tier_file(plane), source, signs, mars::test::loading_team());
                 for (size_t doc = 0; doc < docs; ++doc)
                     check(x.read_document(doc) == y.read_document(doc),
                           "placed residual record differs");
             }
             // Flat records through the offset table (page 1 of the file).
             auto flat_record = [&](const std::string& path, size_t doc) {
-                const search::flat_store store(path, source, search::flat_store::verify::kLean);
+                const search::flat_store store(
+                    path, source, mars::test::loading_team(), search::flat_store::verify::kLean);
                 std::ifstream in(path, std::ios::binary);
                 uint64_t offset = 0;
                 in.seekg(std::streamoff(4096 + doc * 8)).read(reinterpret_cast<char*>(&offset), 8);

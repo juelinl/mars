@@ -36,10 +36,11 @@ struct resolved_bundle {
 resolved_bundle resolve_bundle(const std::string& dir,
                                const std::map<std::string, std::string>& layouts = {});
 
-// Loads the tiers once at construction; search() is const and may run on many teams at once.
+// Loads the tiers once at construction, on `loading` (which it does not keep); search() is const
+// and may run on many teams at once.
 class searcher {
 public:
-    searcher(const serving_inputs&, const engine_config&);
+    searcher(const serving_inputs&, const engine_config&, const exec::team& loading);
     ~searcher();
     searcher(const searcher&) = delete;
     searcher& operator=(const searcher&) = delete;

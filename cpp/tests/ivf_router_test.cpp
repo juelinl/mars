@@ -30,6 +30,7 @@
 #include "search/searcher.hpp"
 #include "search/stages/routing/ivf_router_builder.hpp"
 #include "storage/bundle.hpp"
+#include "tests/test_team.hpp"
 namespace fs = std::filesystem;
 using namespace mars;
 using namespace fmt::literals;
@@ -261,7 +262,7 @@ void reference(const search::ivf_router& router,
 // every leaf kernel.
 void routes_exact(const synthetic& s, const std::string& path) {
     const tier t(path);
-    search::ivf_router router(path);
+    search::ivf_router router(path, mars::test::loading_team());
     check(router.leaves() == s.n && router.clusters() == s.clusters &&
               router.dimension() == s.dim && router.bytes() >= s.n * s.dim,
           "router shape");
@@ -325,7 +326,7 @@ void routes_exact(const synthetic& s, const std::string& path) {
 // Every coarse cluster probed: the routes recall the exact FP32 nearest leaves, and the bf16 coarse back
 // ends pick nearly the same routes as fp32.
 void routes_recall(const synthetic& s, const std::string& path) {
-    search::ivf_router router(path);
+    search::ivf_router router(path, mars::test::loading_team());
     constexpr size_t k = 16, tokens = 32;
     const auto queries = s.queries(tokens, 5);
     std::vector<std::vector<size_t>> all;
@@ -381,15 +382,18 @@ void routes_recall(const synthetic& s, const std::string& path) {
 void malformed_tiers(const synthetic& s, const std::string& v2, const std::string& dir) {
     const std::string bytes = slurp(v2), bad = dir + "-bad.bin";
     spill(bad, bytes.substr(0, bytes.size() - 1));
-    fails([&] { search::ivf_router r(bad); }, "loaded a truncated tier");
+    fails([&] { search::ivf_router r(bad, mars::test::loading_team()); },
+          "loaded a truncated tier");
     spill(bad, "XXXXXXXX" + bytes.substr(8));
-    fails([&] { search::ivf_router r(bad); }, "loaded a tier without the magic");
+    fails([&] { search::ivf_router r(bad, mars::test::loading_team()); },
+          "loaded a tier without the magic");
     {  // a repeated leaf id
         std::string dup = bytes;
         const size_t ids_at = 32 + s.clusters * s.dim * 4 + s.clusters * 8;
         std::memcpy(dup.data() + ids_at + 4, dup.data() + ids_at, 4);
         spill(bad, dup);
-        fails([&] { search::ivf_router r(bad); }, "loaded a tier with a repeated leaf id");
+        fails([&] { search::ivf_router r(bad, mars::test::loading_team()); },
+              "loaded a tier with a repeated leaf id");
     }
     std::remove(bad.c_str());
 }
@@ -461,7 +465,7 @@ std::vector<std::vector<size_t>> serve(const std::string& bundle,
     const auto inputs = search::resolve_bundle(bundle);
     search::engine_config config;
     config.router_probes = 4;
-    const search::searcher s(inputs.inputs, config);
+    const search::searcher s(inputs.inputs, config, mars::test::loading_team());
     search::query_settings settings;
     settings.k = 10;
     settings.nprobe = 6;

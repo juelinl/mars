@@ -23,6 +23,7 @@
 #include "search/one_bit_index.hpp"
 #include "search/stages/ivf_scan/direct_leaf_scan.hpp"
 #include "tests/test_index.hpp"
+#include "tests/test_team.hpp"
 using namespace fmt::literals;
 
 namespace mars::test {
@@ -56,7 +57,7 @@ void write_ivf(const std::string& path,
     s.padded_dim = index.shape.padded_dim;
     s.num_docs = index.shape.num_docs;
     s.num_leaves = index.shape.num_leaves;
-    s.identity = storage::ivf_fingerprint(index);
+    s.identity = storage::ivf_fingerprint(index, mars::test::loading_team());
     for (size_t c = 0; c < index.shape.num_leaves; ++c)
         s.tokens.push_back(index.leaf_offsets[c + 1] - index.leaf_offsets[c]);
     s.payload = [&](size_t c, storage::ivf_leaf_buffer& scratch) {
@@ -140,7 +141,8 @@ int main() {
             };
             const auto path = dir + "/empty-first.ivf";
             write_ivf(path, index, produce, {1, 0, 2});
-            storage::persisted_ivf file(path, index, storage::ivf_backend::kResident, true);
+            storage::persisted_ivf file(
+                path, index, storage::ivf_backend::kResident, mars::test::loading_team(), true);
             for (size_t c = 0; c < sizes.size(); ++c) {
                 storage::ivf_leaf_buffer expected, actual;
                 produce(c, expected);
@@ -184,7 +186,8 @@ int main() {
                 write_ivf(moved, index, produce, order);
                 for (auto mode :
                      {storage::ivf_backend::kResident, storage::ivf_backend::kPartition}) {
-                    storage::persisted_ivf file(moved, index, mode, true);
+                    storage::persisted_ivf file(
+                        moved, index, mode, mars::test::loading_team(), true);
                     for (size_t c = 0; c < sizes.size(); ++c) {
                         storage::ivf_leaf_buffer expected, actual;
                         produce(c, expected);
@@ -217,8 +220,12 @@ int main() {
             // Resident backend, buffered and O_DIRECT, adapted as search::ivf_store: exact payloads,
             // stable view addresses, concurrent readers, and an out-of-range leaf rejected.
             for (bool direct : {false, true}) {
-                auto owner = std::make_shared<storage::persisted_ivf>(
-                    path, index, storage::ivf_backend::kResident, direct);
+                auto owner =
+                    std::make_shared<storage::persisted_ivf>(path,
+                                                             index,
+                                                             storage::ivf_backend::kResident,
+                                                             mars::test::loading_team(),
+                                                             direct);
                 auto& file = *owner;
                 mars::search::ivf_store adapted(index.shape, *owner);
                 auto moved = std::move(adapted);
@@ -273,8 +280,12 @@ int main() {
             {
                 // Deferred payload: no resident data until load_payload, which still works after
                 // the index's codes and mapping have been released, and may be called twice.
-                storage::persisted_ivf file(
-                    path, index, storage::ivf_backend::kResident, false, true);
+                storage::persisted_ivf file(path,
+                                            index,
+                                            storage::ivf_backend::kResident,
+                                            mars::test::loading_team(),
+                                            false,
+                                            true);
                 check(file.resident_payload_bytes() == 0, "deferred allocation");
                 check(!file.has_resident_view(), "view unavailable before load");
                 rejects([&] { file.resident_view(1); });
@@ -289,8 +300,8 @@ int main() {
                 std::vector<mars::token_id_t>().swap(index.inverted_lists);
                 check(index.token_documents.capacity() == 0 && index.inverted_lists.capacity() == 0,
                       "mapping allocations released");
-                file.load_payload();
-                file.load_payload();
+                file.load_payload(mars::test::loading_team());
+                file.load_payload(mars::test::loading_team());
                 file.read_leaf(1, b);
                 check(a.bytes == b.bytes, "activate after source release");
                 index.codes = std::move(codes);
@@ -303,8 +314,10 @@ int main() {
                 // Reopening the changed file fails its checksum.
                 const auto snapshot_path = path + ".snapshot";
                 std::filesystem::copy_file(path, snapshot_path);
-                storage::persisted_ivf snapshot(
-                    snapshot_path, index, storage::ivf_backend::kResident);
+                storage::persisted_ivf snapshot(snapshot_path,
+                                                index,
+                                                storage::ivf_backend::kResident,
+                                                mars::test::loading_team());
                 auto view = snapshot.resident_view(1);
                 const auto first = view.codes()[0];
                 {
@@ -315,13 +328,15 @@ int main() {
                 }
                 check(view.codes()[0] == first,
                       "resident snapshot independent of backing-file changes");
-                snapshot.load_payload();
+                snapshot.load_payload(mars::test::loading_team());
                 check(snapshot.resident_view(1).codes() == view.codes(),
                       "idempotent load preserves views");
                 rejects([&] { snapshot.resident_view(sizes.size()); });
                 rejects([&] {
-                    storage::persisted_ivf broken(
-                        snapshot_path, index, storage::ivf_backend::kResident);
+                    storage::persisted_ivf broken(snapshot_path,
+                                                  index,
+                                                  storage::ivf_backend::kResident,
+                                                  mars::test::loading_team());
                 });
             }
             // Files in the formats of earlier engines are refused, even with a valid checksum:
@@ -333,7 +348,8 @@ int main() {
                     path, old, std::filesystem::copy_options::overwrite_existing);
                 patch_header(old, offset, value);
                 rejects([&] {
-                    storage::persisted_ivf refused(old, index, storage::ivf_backend::kResident);
+                    storage::persisted_ivf refused(
+                        old, index, storage::ivf_backend::kResident, mars::test::loading_team());
                 });
             }
             {
@@ -341,13 +357,15 @@ int main() {
                 const auto same = path + ".same";
                 std::filesystem::copy_file(path, same);
                 patch_header(same, 8, 5);
-                storage::persisted_ivf file(same, index, storage::ivf_backend::kResident);
+                storage::persisted_ivf file(
+                    same, index, storage::ivf_backend::kResident, mars::test::loading_team());
             }
             // A file built from another index (a changed code) and a flipped byte in the header or
             // the payload are rejected by both backends.
             index.codes[0] ^= 1;
             rejects([&] {
-                storage::persisted_ivf wrong(path, index, storage::ivf_backend::kResident);
+                storage::persisted_ivf wrong(
+                    path, index, storage::ivf_backend::kResident, mars::test::loading_team());
             });
             index.codes[0] ^= 1;
             for (size_t offset : {size_t(0), size_t(96), size_t(4096)}) {
@@ -364,10 +382,12 @@ int main() {
                     f.write(&b, 1);
                 }
                 rejects([&] {
-                    storage::persisted_ivf broken(bad, index, storage::ivf_backend::kResident);
+                    storage::persisted_ivf broken(
+                        bad, index, storage::ivf_backend::kResident, mars::test::loading_team());
                 });
                 rejects([&] {
-                    storage::persisted_ivf broken(bad, index, storage::ivf_backend::kPartition);
+                    storage::persisted_ivf broken(
+                        bad, index, storage::ivf_backend::kPartition, mars::test::loading_team());
                     std::vector<unsigned char> buf;
                     auto* data = aligned_buffer(buf, size_t(1) << 20);
                     broken.read_partition(1, data, size_t(1) << 20);
@@ -375,7 +395,7 @@ int main() {
                 if (offset == 4096) {
                     // A read error inside the scan's workers must reach the caller.
                     auto owner = std::make_shared<storage::persisted_ivf>(
-                        bad, index, storage::ivf_backend::kPartition);
+                        bad, index, storage::ivf_backend::kPartition, mars::test::loading_team());
                     mars::search::ivf_store cache(index.shape, *owner);
                     std::vector<float> input(32 * dim, 0.25f);
                     std::vector<mars::query_object> queries;
@@ -396,7 +416,8 @@ int main() {
             check(truncate(bad.c_str(), std::filesystem::file_size(bad) - 1) == 0,
                   "truncate fixture");
             rejects([&] {
-                storage::persisted_ivf broken(bad, index, storage::ivf_backend::kResident);
+                storage::persisted_ivf broken(
+                    bad, index, storage::ivf_backend::kResident, mars::test::loading_team());
             });
         }
         std::filesystem::remove_all(dir);

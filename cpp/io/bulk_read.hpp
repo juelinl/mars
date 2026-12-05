@@ -8,6 +8,10 @@
 #include <memory>
 #include <string>
 
+namespace mars::exec {
+class team;
+}
+
 namespace mars::io {
 // An owned, aligned byte array whose contents start undefined (no zero fill).
 class byte_buffer {
@@ -35,8 +39,11 @@ public:
 };
 
 // Reads bytes [offset, offset + bytes) of `path` (one file, or striped over drives:
-// io/striped_file.hpp) into `dst` with `threads` readers (0: OpenMP's maximum) in 64 MiB chunks.
+// io/striped_file.hpp) into `dst` in 64 MiB chunks, one per worker of `readers` at a time.
 // Throws on a short read.
-void bulk_read(
-    const std::string& path, uint64_t offset, uint8_t* dst, size_t bytes, int threads = 0);
+void bulk_read(const std::string& path,
+               uint64_t offset,
+               uint8_t* dst,
+               size_t bytes,
+               const exec::team& readers);
 }  // namespace mars::io

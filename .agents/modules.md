@@ -6,23 +6,25 @@ What each module under `cpp/` holds and which modules it may depend on (`tools/c
 ## core ([`cpp/core/`](../cpp/core/))
 
 The types and helpers every other module shares: document ids and token positions (`token_types.hpp`), aligned
-allocation, the identity hash that ties each tier file to its index (`block_hash.hpp`), RaBitQ quantization of one
-rotated vector and the query objects the estimators use (`quantization.hpp`, `query.hpp`, `rescale.hpp`), float sums
-in the fixed order the encoder's factors depend on (`ordered_sum.hpp`), readers of the raw input files (`io.hpp`), a
-minimal JSON reader, the library's log (`log.hpp`, lines handed to the sink a program sets) and the programs' printed
-lines (`print.hpp`, used only by `apps` and `tests`). `core/rabitq/` holds kernels derived from RaBitQ-Library and
-FFHT; its `NOTICE.md` lists MARS's changes, as their license requires, and it keeps its own formatting.
+allocation, RaBitQ quantization of one rotated vector and the query objects the estimators use (`quantization.hpp`,
+`query.hpp`, `rescale.hpp`), float sums in the fixed order the encoder's factors depend on (`ordered_sum.hpp`),
+readers of the raw input files (`io.hpp`), a minimal JSON reader, the library's log (`log.hpp`, lines handed to the
+sink a program sets) and the programs' printed lines (`print.hpp`, used only by `apps` and `tests`). `core/rabitq/`
+holds kernels derived from RaBitQ-Library and FFHT; its `NOTICE.md` lists MARS's changes, as their license requires,
+and it keeps its own formatting.
 
 Depends on: nothing in MARS (vendored {fmt} only).
 
 ## exec ([`cpp/exec/`](../cpp/exec/))
 
-How work runs in parallel: `exec::pool`, persistent worker threads shared by every team built on it, and
-`exec::team`, the workers one query runs on. Every parallel stage receives its team explicitly instead of reading
-OpenMP's per-thread state, so several queries (query lanes) can run side by side. A call on one worker runs inline on
-its caller, with no pool job and no lock. `affinity.hpp` pins threads.
+How work runs in parallel: `exec::pool`, persistent worker threads shared by every team built on it, and `exec::team`,
+the workers one query runs on. Every parallel stage receives its team explicitly instead of reading global thread
+settings, so several queries (query lanes) can run side by side. A team shares a pool (the lanes) or owns one (opening
+an index, which runs on every thread before the lanes start; tests). A call on one worker runs inline on its caller,
+with no pool job and no lock. `affinity.hpp` pins threads. Opening and searching an index run only on teams; OpenMP is
+left to what writes an index (the build and the tier images).
 
-Depends on: nothing in MARS (OpenMP and threads).
+Depends on: nothing in MARS (threads).
 
 ## config ([`cpp/config/`](../cpp/config/))
 
@@ -64,11 +66,11 @@ Depends on: core, exec, config (and the vendored liburing).
 
 ## storage ([`cpp/storage/`](../cpp/storage/))
 
-The index on disk. `bundle.hpp`: the index directory (`manifest.json` naming every file with its kind, layout, size
-and CRC32C; `verify_bundle`, also for striped files). `persisted_ivf.hpp`: the IVF tier's file (leaves of one-bit
-codes and document ids, page-aligned) with its resident (DRAM) and partition (SSD) backends. The flat and residual
-tiers' formats live with their stages in `search/stages/doc_filter` and `search/stages/rerank`;
-[formats.md](formats.md) describes every file.
+The index on disk. `block_hash.hpp`: the identity hash that ties each tier file to its index. `bundle.hpp`: the index
+directory (`manifest.json` naming every file with its kind, layout, size and CRC32C; `verify_bundle`, also for striped
+files). `persisted_ivf.hpp`: the IVF tier's file (leaves of one-bit codes and document ids, page-aligned) with its
+resident (DRAM) and partition (SSD) backends. The flat and residual tiers' formats live with their stages in
+`search/stages/doc_filter` and `search/stages/rerank`; [formats.md](formats.md) describes every file.
 
 Depends on: core, exec, io, config.
 

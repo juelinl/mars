@@ -37,8 +37,10 @@ public:
 
     size_t size() const { return threads_.size(); }
 
+    static constexpr size_t kMaxSlots = 255;  // per job
+
     // Runs invoke(context, slot) for every slot in [0, slots) on the caller and any free workers;
-    // returns when all slots are done. At most 255 slots.
+    // returns when all slots are done. At most kMaxSlots slots.
     void run(size_t slots, uint64_t priority, void (*invoke)(void*, size_t), void* context);
 
     // Totals since construction: jobs posted, slots run, slots the callers ran, worker sleeps.

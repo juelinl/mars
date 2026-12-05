@@ -29,6 +29,7 @@
 #include "search/stages/ivf_scan/scan_profile.hpp"
 #include "search/stages/rerank/rerank.hpp"
 #include "tests/test_index.hpp"
+#include "tests/test_team.hpp"
 
 namespace mars::test {
 
@@ -79,12 +80,13 @@ void write_grouped(const mars::one_bit_index& index,
     std::vector<int> lens(index.shape.num_docs);
     for (size_t doc = 0; doc < index.shape.num_docs; ++doc)
         lens[doc] = int(index.shape.doc_len(doc));
-    const auto image = mars::search::grouped_residual_image(mars::search::index_identity(index),
-                                                            lens,
-                                                            index.shape.padded_dim,
-                                                            bits,
-                                                            order,
-                                                            records.data());
+    const auto image = mars::search::grouped_residual_image(
+        mars::search::index_identity(index, mars::test::loading_team()),
+        lens,
+        index.shape.padded_dim,
+        bits,
+        order,
+        records.data());
     std::ofstream(path, std::ios::binary)
         .write(reinterpret_cast<const char*>(image.data()), std::streamsize(image.size()));
 }
@@ -135,7 +137,7 @@ int main() {
             const uint8_t* const sign_codes = sign_copy.data();
             const auto records = encode_records(index, data, 4);
             write_grouped(index, records, 4, stem + ".res");
-            mars::search::residual_store store(stem + ".res", index);
+            mars::search::residual_store store(stem + ".res", index, mars::test::loading_team());
             {
                 // The file streamed window by window (two pages at a time) equals the image.
                 std::ifstream a(stem + ".res", std::ios::binary);
@@ -143,7 +145,7 @@ int main() {
                 std::string streamed;
                 const size_t record = dim / 2 + 4;
                 const uint64_t bytes = mars::search::grouped_residual_stream(
-                    mars::search::index_identity(index),
+                    mars::search::index_identity(index, mars::test::loading_team()),
                     lens,
                     dim,
                     4,
@@ -205,7 +207,8 @@ int main() {
             }
             {  // 8-bit residuals: same format with one code byte per dimension; float oracle.
                 write_grouped(index, encode_records(index, data, 8), 8, stem + ".res8");
-                mars::search::residual_store store8(stem + ".res8", index);
+                mars::search::residual_store store8(
+                    stem + ".res8", index, mars::test::loading_team());
                 check(store8.residual_bits() == 8 && store8.bytes_per_token() == dim + 4);
                 std::vector<float> rotated8(3 * dim);
                 std::vector<mars::query_object> qs8;
@@ -251,9 +254,9 @@ int main() {
             });
             expected.resize(5);
             fails([&] { store.resident_document(0); });
-            store.load_resident();
+            store.load_resident(mars::test::loading_team());
             auto address = store.resident_document(0);
-            store.load_resident();
+            store.load_resident(mars::test::loading_team());
             check(address == store.resident_document(0));
             check(store.resident_document(2) == nullptr);
             fails([&] { store.resident_document(lens.size()); });
@@ -286,7 +289,7 @@ int main() {
                 const auto packed = layout == "grouped" ? stem + ".grouped" : stem + ".placed";
                 if (layout == "grouped")
                     std::filesystem::copy_file(stem + ".res", packed);
-                mars::search::residual_store paged(packed, index);
+                mars::search::residual_store paged(packed, index, mars::test::loading_team());
                 std::vector<float> baseline;
                 for (auto doc : ids) {
                     check(store.read_document(doc) == paged.read_document(doc));
@@ -297,7 +300,7 @@ int main() {
                     baseline.push_back(x);
                 }
                 {
-                    paged.load_resident();
+                    paged.load_resident(mars::test::loading_team());
 #ifdef O_DIRECT
                     paged.enable_direct_reads();
                     for (auto doc : ids)
@@ -396,14 +399,23 @@ int main() {
                         f.seekp(128 + 8);
                         f.write((char*)&tail, 8);
                     }
-                    fails([&] { mars::search::residual_store invalid(split, index); });
+                    fails([&] {
+                        mars::search::residual_store invalid(
+                            split, index, mars::test::loading_team());
+                    });
                 }
                 check(truncate(packed.c_str(), std::filesystem::file_size(packed) - 1) == 0);
-                fails([&] { mars::search::residual_store truncated(packed, index); });
+                fails([&] {
+                    mars::search::residual_store truncated(
+                        packed, index, mars::test::loading_team());
+                });
             }
             // A file from another index, or with a corrupt bit width, is rejected.
             index.codes[0] ^= 1;
-            fails([&] { mars::search::residual_store wrong(stem + ".res", index); });
+            fails([&] {
+                mars::search::residual_store wrong(
+                    stem + ".res", index, mars::test::loading_team());
+            });
             index.codes[0] ^= 1;
             {
                 std::fstream corrupt(stem + ".res",
@@ -412,7 +424,10 @@ int main() {
                 corrupt.seekp(8 + 2 * 8);
                 corrupt.write((char*)&bad_bits, 8);
             }
-            fails([&] { mars::search::residual_store wrong(stem + ".res", index); });
+            fails([&] {
+                mars::search::residual_store wrong(
+                    stem + ".res", index, mars::test::loading_team());
+            });
             std::vector<float> before;
             for (auto doc : ids) {
                 double a, b;
@@ -442,7 +457,7 @@ int main() {
             const auto encoded = base + "/zero.res";
             const auto records = encode_records(index, x, 4);
             write_grouped(index, records, 4, encoded);
-            mars::search::residual_store store(encoded, index);
+            mars::search::residual_store store(encoded, index, mars::test::loading_team());
             const auto record = store.read_document(0);
             check(record.size() == 36 && record == records);
             for (size_t d = 1; d < 64; ++d) {
@@ -453,7 +468,9 @@ int main() {
             double read, score;
             check(std::abs(store.score(0, &q, 1, read, score) - 1) < 1e-5f);
             check(truncate(encoded.c_str(), std::filesystem::file_size(encoded) - 1) == 0);
-            fails([&] { mars::search::residual_store truncated(encoded, index); });
+            fails([&] {
+                mars::search::residual_store truncated(encoded, index, mars::test::loading_team());
+            });
             x[0] = 0;
             fails([&] { encode_records(index, x, 4); });
         }

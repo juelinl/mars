@@ -27,6 +27,7 @@
 #include "kernels/refine/refine_tables.hpp"
 #include "search/one_bit_index.hpp"
 #include "tests/test_index.hpp"
+#include "tests/test_team.hpp"
 using namespace mars;
 using namespace fmt::literals;
 
@@ -94,10 +95,10 @@ int main(int argc, char** argv) {
         for (size_t dim : {64, 128}) {
             auto index = make_index(lens, dim, 7 + unsigned(dim));
             const auto path = base + "/flat-" + std::to_string(dim);
-            search::build_disk_flat(index, path);
-            fails([&] { search::build_disk_flat(index, path); });
+            search::build_disk_flat(index, path, mars::test::loading_team());
+            fails([&] { search::build_disk_flat(index, path, mars::test::loading_team()); });
             check(std::filesystem::file_size(path) % 4096 == 0, "file is page aligned");
-            search::flat_store store(path, index);
+            search::flat_store store(path, index, mars::test::loading_team());
             std::vector<float> rotated(32 * index.shape.padded_dim);
             std::mt19937 rng(11);
             std::normal_distribution<float> normal(0.f, 1.f);
@@ -242,7 +243,7 @@ int main(int argc, char** argv) {
             fails([&] { store.record_bytes(lens.size()); });
             // A different index (other codes) must be rejected.
             auto other = make_index(lens, dim, 99);
-            fails([&] { search::flat_store wrong(path, other); });
+            fails([&] { search::flat_store wrong(path, other, mars::test::loading_team()); });
         }
     } catch (const std::exception& e) {
         mars::print_stderr("{error}", "error"_a = e.what());

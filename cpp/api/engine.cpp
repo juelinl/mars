@@ -1,7 +1,6 @@
 // The opened index the library and the benchmark programs share (api/engine.hpp).
 #include "api/engine.hpp"
 #include <fmt/format.h>
-#include <omp.h>
 #include <algorithm>
 #include <stdexcept>
 #include "core/log.hpp"
@@ -28,10 +27,7 @@ engine::engine(const std::string& path,
              "flat"_a = bundle_.bundle->tier_layout("flat"),
              "residual"_a = bundle_.bundle->tier_layout("residual_hi"));
 
-    // Threads: the callers (one per lane) plus the pool's workers. OpenMP regions (loading) use
-    // the whole thread count.
-    omp_set_dynamic(0);
-    omp_set_num_threads(int(threads_));
+    // Threads: the callers (one per lane) plus the pool's workers.
     exec::pool::options pool_options;
     pool_options.workers = threads_ > lanes_ ? threads_ - lanes_ : 0;
     pool_ = std::make_unique<exec::pool>(pool_options);
@@ -41,7 +37,12 @@ engine::engine(const std::string& path,
              "lanes"_a = lanes_,
              "pool_workers"_a = pool_->size());
 
-    searcher_ = std::make_unique<search::searcher>(bundle_.inputs, config);
+    // Loading runs on every thread, which a team of its own provides (the pool keeps only those
+    // the lanes' callers leave); its threads end when the index is open.
+    {
+        const exec::team loading(threads_);
+        searcher_ = std::make_unique<search::searcher>(bundle_.inputs, config, loading);
+    }
 }
 
 engine::~engine() = default;

@@ -38,8 +38,9 @@ namespace mars::search {
 class ivf_router {
 public:
     using profile = router_profile;
-    // `path`: the router_leaves tier (self-contained: coarse centroids, coarse clusters and leaves).
-    explicit ivf_router(const std::string& path);
+    // `path`: the router_leaves tier (self-contained: coarse centroids, coarse clusters and leaves),
+    // laid out for the kernels on `team`.
+    ivf_router(const std::string& path, const exec::team& team);
 
     size_t leaves() const { return leaves_; }
 

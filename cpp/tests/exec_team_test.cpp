@@ -1,8 +1,8 @@
-// exec/team.hpp on both backends, OpenMP and the pool (also with no workers, the caller running
+// exec/team.hpp on its own pool and on shared pools (also with no workers, the caller running
 // every slot, and shared by concurrent callers), against exact coverage counts: loops visit every
 // item once on a valid worker, blocks are contiguous, failures propagate (also region::fail before
-// a shared loop), scratch is per worker (local) or per team (shared) and kept across calls, and
-// nested calls are rejected (OpenMP) or run (pool).
+// a shared loop), scratch is per worker (local) or per team (shared) and kept across calls, nested
+// calls run, and a call on a team wider than a pool job uses at most pool::kMaxSlots workers.
 #include <algorithm>
 #include <atomic>
 #include <memory>
@@ -28,9 +28,9 @@ struct other_counter {
     size_t calls = 0;
 };
 
-// Every check for one backend; make(workers) builds a team.
+// Every check for one kind of team; make(workers) builds one.
 template <class Make>
-void exercise(Make make, bool nested_rejected) {
+void exercise(Make make) {
     for (size_t workers : {1, 2, 3, 8}) {
         auto owned = make(workers);
         mars::exec::team& team = *owned;
@@ -134,7 +134,7 @@ void exercise(Make make, bool nested_rejected) {
         // Two teams do not share scratch.
         auto second = make(workers);
         check(second->template local<counter>(0).calls == 0, "team isolation");
-        // Nested calls: OpenMP gives one thread (rejected when workers > 1), the pool runs them.
+        // Nested calls run.
         thrown = false;
         std::atomic<int> nested{0};
         try {
@@ -144,8 +144,7 @@ void exercise(Make make, bool nested_rejected) {
         } catch (const std::logic_error&) {
             thrown = true;
         }
-        check(nested_rejected ? thrown == (workers > 1) : (!thrown && nested == int(4 * workers)),
-              "nested call");
+        check(!thrown && nested == int(4 * workers), "nested call");
     }
 }
 }  // namespace
@@ -154,10 +153,10 @@ void exercise(Make make, bool nested_rejected) {
 
 int main() {
     using namespace mars::test;
-    exercise([](size_t w) { return std::make_unique<mars::exec::team>(w); }, true);
+    exercise([](size_t w) { return std::make_unique<mars::exec::team>(w); });
     for (size_t pool_workers : {0, 1, 3, 7}) {
         mars::exec::pool pool({pool_workers});
-        exercise([&](size_t w) { return std::make_unique<mars::exec::team>(pool, w); }, false);
+        exercise([&](size_t w) { return std::make_unique<mars::exec::team>(pool, w); });
         // Concurrent callers sharing the pool, with priorities.
         std::vector<std::thread> callers;
         std::atomic<bool> bad{false};
@@ -188,6 +187,22 @@ int main() {
         thrown = true;
     }
     check(thrown, "zero workers");
+    {  // Wider than a pool job: calls run on at most kMaxSlots workers, every item once.
+        const mars::exec::team wide(300);
+        std::vector<std::atomic<int>> seen(1000);
+        std::atomic<size_t> widest{0};
+        wide.run([&](mars::exec::region& region) {
+            size_t seen_size = widest.load();
+            while (region.size() > seen_size &&
+                   !widest.compare_exchange_weak(seen_size, region.size()))
+                ;
+            region.for_each(seen.size(), [&](size_t i) { seen[i]++; });
+        });
+        check(widest == mars::exec::pool::kMaxSlots, "wide team region size");
+        for (auto& v : seen)
+            check(v == 1, "wide team coverage");
+    }
     mars::print_line(
-        "exec::team loops, blocks, shared loops, failures, scratch and nesting checks passed");
+        "exec::team loops, blocks, shared loops, failures, scratch, nesting and wide-team checks "
+        "passed");
 }

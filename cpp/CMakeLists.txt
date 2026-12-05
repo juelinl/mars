@@ -59,10 +59,10 @@ mars_module(mars_core_lib)
 # core/print.hpp writes the programs' lines with {fmt}.
 target_link_libraries(mars_core_lib PUBLIC mars_fmt_lib)
 
-# Execution: exec::team, the workers a query runs on (OpenMP or exec::pool backend).
+# Execution: exec::team, the workers a query runs on, and exec::pool, the threads they share.
 add_library(mars_exec_lib STATIC exec/pool.cpp)
 mars_module(mars_exec_lib)
-target_link_libraries(mars_exec_lib PUBLIC OpenMP::OpenMP_CXX Threads::Threads)
+target_link_libraries(mars_exec_lib PUBLIC Threads::Threads)
 
 # Typed settings (MARS_* keys from a device profile file or KEY=VALUE pairs); the environment is
 # not read.
@@ -84,7 +84,7 @@ add_library(mars_io_lib STATIC
  io/fetch_job.cpp
  io/uring_reader.cpp)
 mars_module(mars_io_lib)
-target_link_libraries(mars_io_lib PUBLIC mars_core_lib mars_config_lib mars_exec_lib OpenMP::OpenMP_CXX Threads::Threads)
+target_link_libraries(mars_io_lib PUBLIC mars_core_lib mars_config_lib mars_exec_lib Threads::Threads)
 # io_uring is required: every SSD read path uses it, and liburing 2.15 is vendored, so it always
 # builds. There is no pread-only build, since an io_uring fetch mode silently reading with pread
 # would mislabel results.
@@ -163,7 +163,9 @@ add_library(mars_storage_lib STATIC
  storage/bundle.cpp
  storage/persisted_ivf.cpp)
 mars_module(mars_storage_lib)
-target_link_libraries(mars_storage_lib PUBLIC mars_io_lib)
+# OpenMP from here on only in what writes an index (the tier images, the build): opening and
+# searching one runs on exec teams.
+target_link_libraries(mars_storage_lib PUBLIC mars_io_lib OpenMP::OpenMP_CXX)
 
 # The query path: searcher, search flow, stages.
 add_library(mars_search_lib STATIC

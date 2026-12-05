@@ -15,6 +15,7 @@
 #include "core/log.hpp"
 #include "core/quantization.hpp"
 #include "core/rabitq/rotator.hpp"
+#include "exec/team.hpp"
 #include "search/stages/doc_filter/flat_store.hpp"
 #include "search/stages/rerank/residual_store.hpp"
 #include "storage/persisted_ivf.hpp"
@@ -372,8 +373,13 @@ built_index make_index(encoded_corpus& encoded,
     out.index.inverted_lists = std::move(lists.tokens);
     out.index.leaf_offsets = std::move(lists.leaf_offsets);
     out.index.set_document_lengths(input.document_lengths);
-    out.identity = search::index_identity(out.index);
-    out.ivf_identity = storage::ivf_fingerprint(out.index);
+    {
+        // The identity hashes run on an exec team (they also check an index as it opens) of the
+        // build's thread count.
+        const exec::team hashing(size_t(std::max(1, omp_get_max_threads())));
+        out.identity = search::index_identity(out.index, hashing);
+        out.ivf_identity = storage::ivf_fingerprint(out.index, hashing);
+    }
     return out;
 }
 

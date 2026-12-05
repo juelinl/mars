@@ -16,6 +16,10 @@
 #include "io/bulk_read.hpp"
 #include "io/striped_file.hpp"
 
+namespace mars::exec {
+class team;
+}
+
 namespace mars::storage {
 // What the persisted IVF needs from the in-memory index: sizes, the source arrays its identity
 // fingerprint covers, and the rotation. Borrowed for the duration of ivf_fingerprint() or the
@@ -75,8 +79,8 @@ struct ivf_file_info {
 };
 
 // The fingerprint of the codes, scales, mappings, inverted lists and rotation that a persisted
-// IVF records as its identity; needs the full source.
-uint64_t ivf_fingerprint(const ivf_source&);
+// IVF records as its identity, hashed on `team`; needs the full source.
+uint64_t ivf_fingerprint(const ivf_source&, const exec::team& team);
 
 // The leaves persisted_ivf_image stores: the index's sizes and identity (ivf_fingerprint), each
 // leaf's token count, and its payload (ivf_payload_bytes bytes): a pointer into the source, or
@@ -105,21 +109,22 @@ void validate_ivf_leaf(const ivf_leaf_buffer& buffer,
 
 class persisted_ivf {
 public:
-    // Opens and checks the file against the index (header, table, leaf extents). `direct`:
+    // Opens and checks the file against the index (header, table, leaf extents), on `team`. `direct`:
     // the partition backend reads with O_DIRECT. `defer_payload`: activate later, with
     // load_payload(). expected_identity, when given, replaces recomputing the fingerprint from
     // the source's codes (which may be absent), e.g. one taken from a verified flat file.
     persisted_ivf(const std::string&,
                   const ivf_source&,
                   ivf_backend,
+                  const exec::team& team,
                   bool direct = false,
                   bool defer_payload = false,
                   const uint64_t* expected_identity = nullptr);
     // Activates the backend: loads and checks the whole payload (resident) or opens the
     // partition reader. Lets the caller validate the identity first and release the source's
     // document arrays before the payload is loaded. Call before any query worker starts;
-    // idempotent, not thread-safe.
-    void load_payload();
+    // idempotent, not thread-safe. The reads and checks run on `team`.
+    void load_payload(const exec::team& team);
     ~persisted_ivf();
     persisted_ivf(const persisted_ivf&) = delete;
     persisted_ivf& operator=(const persisted_ivf&) = delete;

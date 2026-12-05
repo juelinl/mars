@@ -2,7 +2,6 @@
 // reads, and scoring documents with the rerank kernels.
 #include "search/stages/rerank/residual_store.hpp"
 #include <fcntl.h>
-#include <omp.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include <algorithm>
@@ -15,7 +14,6 @@
 #include <exception>
 #include <limits>
 #include <mutex>
-#include <parallel/algorithm>
 #include <stdexcept>
 #include <system_error>
 #include "core/query.hpp"
@@ -61,9 +59,14 @@ struct residual_store::impl {
     }
 
     // Opens the file and checks the magic and version, the identity against the source, and that
-    // every document's extent is where the layout puts it, inside the file and not overlapping.
+    // every document's extent is where the layout puts it: inside the file, on as few pages as its
+    // length allows, and the furthest one ending the file. Extents are not checked against each other
+    // (that needs them sorted by offset, seconds for a hundred million documents): overlapping ones
+    // would score wrong data but never read outside the file, and the manifest's hashes, which
+    // mars_bundle verify checks, catch a damaged file.
     impl(const std::string& path,
          const tier_source& source,
+         const exec::team& team,
          const uint64_t* expected_signs = nullptr)
         : source(source), file(path, O_RDONLY), path(path) {
         char actual[8];
@@ -76,7 +79,7 @@ struct residual_store::impl {
             throw std::runtime_error(
                 "expected disk residual format v2 or v3 with 4- or 8-bit residuals");
         // With expected_signs the codes' hash comes from another verified file.
-        auto h = expected_signs ? shape_identity(source) : identity(source);
+        auto h = expected_signs ? shape_identity(source, team) : identity(source, team);
         if (expected_signs)
             h.signs = *expected_signs;
         if (header.num_tokens != h.num_tokens || header.dim != h.dim ||
@@ -93,7 +96,7 @@ struct residual_store::impl {
         io::pread_striped(
             file.view(), locations.data(), locations.size() * sizeof(doc_location), 128);
         const uint64_t next = align_page(128 + locations.size() * sizeof(doc_location));
-        std::vector<std::pair<uint64_t, uint64_t>> spans;
+        uint64_t last_end = 0;
         for (size_t d = 0; d < locations.size(); ++d) {
             auto loc = locations[d];
             uint64_t bytes = source.shape.doc_len(d) * token_bytes();
@@ -111,14 +114,9 @@ struct residual_store::impl {
             uint64_t offset = loc.body % kPageBytes, remainder = bytes % kPageBytes;
             if ((!remainder && offset) || offset + remainder > kPageBytes)
                 throw std::runtime_error("grouped extent exceeds minimum page coverage");
-            spans.emplace_back(loc.body, loc.body + bytes);
+            last_end = std::max(last_end, loc.body + bytes);
         }
-        // Sorted on all threads: there may be millions of documents.
-        __gnu_parallel::sort(spans.begin(), spans.end());
-        for (size_t i = 1; i < spans.size(); ++i)
-            if (spans[i].first < spans[i - 1].second)
-                throw std::runtime_error("overlapping grouped documents");
-        if ((spans.empty() ? next : align_page(spans.back().second)) != pages.file_end)
+        if ((last_end ? align_page(last_end) : next) != pages.file_end)
             throw std::runtime_error("grouped file length mismatch");
     }
 
@@ -141,13 +139,16 @@ struct residual_store::impl {
     }
 };
 
-residual_store::residual_store(const std::string& path, const tier_source& source)
-    : state_(std::make_unique<impl>(path, source)) {}
+residual_store::residual_store(const std::string& path,
+                               const tier_source& source,
+                               const exec::team& team)
+    : state_(std::make_unique<impl>(path, source, team)) {}
 
 residual_store::residual_store(const std::string& path,
                                const tier_source& source,
-                               uint64_t expected_signs)
-    : state_(std::make_unique<impl>(path, source, &expected_signs)) {}
+                               uint64_t expected_signs,
+                               const exec::team& team)
+    : state_(std::make_unique<impl>(path, source, team, &expected_signs)) {}
 
 residual_store::residual_store(const residual_store& like, unsigned bits)
     : state_(std::make_unique<impl>(*like.state_, bits)) {
@@ -166,24 +167,22 @@ void residual_store::enable_direct_reads() {
 #endif
 }
 
-void residual_store::load_resident() {
+void residual_store::load_resident(const exec::team& team) {
     auto& state = *state_;
     if (!state.resident.empty())
         return;
     io::load_timer read_step("residual.read", state.file.size());
     io::byte_buffer snapshot(size_t(state.file.size()));
-    io::bulk_read(state.path, 0, snapshot.data(), snapshot.size());
+    io::bulk_read(state.path, 0, snapshot.data(), snapshot.size(), team);
     read_step.stop();
     io::load_timer check_step("residual.check");
     // Check every scale before the copy is published.
-    std::exception_ptr error;
-    std::mutex error_mutex;
-#pragma omp parallel for schedule(dynamic, 4096)
-    for (size_t doc = 0; doc < state.header.num_docs; ++doc) {
-        try {
+    team.for_each(
+        state.header.num_docs,
+        [&](size_t doc, size_t) {
             const size_t count = state.source.shape.doc_len(doc);
             if (!count)
-                continue;
+                return;
             const auto offset = state.locations[doc].body;
             const size_t bytes = count * state.token_bytes();
             if (offset > snapshot.size() || bytes > snapshot.size() - offset)
@@ -198,14 +197,8 @@ void residual_store::load_resident() {
                 if (!(factor >= 0) || !std::isfinite(factor))  // 0: a zero vector (encode_record)
                     throw std::runtime_error("invalid resident disk residual factor");
             }
-        } catch (...) {
-            std::lock_guard<std::mutex> lock(error_mutex);
-            if (!error)
-                error = std::current_exception();
-        }
-    }
-    if (error)
-        std::rethrow_exception(error);
+        },
+        4096);
     state.resident = std::move(snapshot);
 }
 

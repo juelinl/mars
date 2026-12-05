@@ -16,6 +16,7 @@
 #include <string>
 #include <vector>
 #include "core/print.hpp"
+#include "exec/team.hpp"
 #include "io/bulk_read.hpp"
 #include "io/striped_file.hpp"
 #include "storage/bundle.hpp"
@@ -131,7 +132,7 @@ int main() {
                 // A page-aligned destination, and one 3 bytes past it.
                 for (const size_t shift : {size_t(0), size_t(3)}) {
                     io::byte_buffer back(length + shift);
-                    io::bulk_read(path, offset, back.data() + shift, length, 4);
+                    io::bulk_read(path, offset, back.data() + shift, length, mars::exec::team(4));
                     check(!std::memcmp(back.data() + shift, data.data() + offset, length),
                           "bulk_read differs at offset " + std::to_string(offset) + " (" +
                               std::to_string(shards) + " shards)");

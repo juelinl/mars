@@ -30,11 +30,15 @@ namespace search {
 class residual_store {
 public:
     // Opens `path` and checks it against `index`, including a hash of the index's one-bit codes.
-    residual_store(const std::string& path, const tier_source& source);
+    // The checks run on `team`.
+    residual_store(const std::string& path, const tier_source& source, const exec::team& team);
     // Lean open: checks sizes, mapping and rotation against the index, and the codes' hash against
     // expected_signs (from another verified file) instead of hashing the index's codes, which a
     // served index does not hold.
-    residual_store(const std::string& path, const tier_source& source, uint64_t expected_signs);
+    residual_store(const std::string& path,
+                   const tier_source& source,
+                   uint64_t expected_signs,
+                   const exec::team& team);
     // A store without a file that scores `bits`-bit records (score_record, score_signed) of
     // `like`'s index, e.g. the 8-bit records progressive reranking rebuilds from the two planes.
     // It reads nothing; configure its kernel, prefetch and sign codes like a file's store.
@@ -65,10 +69,10 @@ public:
     // start.
     void use_fetch(const io::fetch_config& config);
     const io::fetch_config& fetch() const;
-    // Loads the whole file into DRAM and checks every scale. Call before
-    // workers start; the store and the sign provider must outlive the readers, and the copy is
-    // never reloaded or changed.
-    void load_resident();
+    // Loads the whole file into DRAM and checks every scale, on `team`. Call before workers
+    // start; the store and the sign provider must outlive the readers, and the copy is never
+    // reloaded or changed.
+    void load_resident(const exec::team& team);
     // Opens the file again with O_DIRECT for the batch reads below and makes read_document() use
     // it. Call before workers start; score() keeps buffered reads.
     void enable_direct_reads();
@@ -208,9 +212,9 @@ float score_disk_residual_signed(
     const kernels::residual_int::query_layout* prepared = nullptr);
 // Identity of an index's one-bit codes, document mapping and rotation:
 // {n, d, padded_dim, docs, sign hash, mapping hash, rotation hash}. Hashes the codes (slow).
-std::array<uint64_t, 7> index_identity(const tier_source& source);
+std::array<uint64_t, 7> index_identity(const tier_source& source, const exec::team& team);
 // The same without the sign hash (element 4 is zero); needs no document codes.
-std::array<uint64_t, 7> index_shape_identity(const tier_source& source);
+std::array<uint64_t, 7> index_shape_identity(const tier_source& source, const exec::team& team);
 // The scalar reference and the blocked kernel on their own, for comparison tests.
 float score_disk_residual_scalar(const tier_source& source,
                                  size_t first_token,

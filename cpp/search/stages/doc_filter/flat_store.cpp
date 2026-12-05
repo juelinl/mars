@@ -184,13 +184,14 @@ io::byte_buffer flat_image(const tier_source& source,
 
 void build_disk_flat(const one_bit_index& index,
                      const std::string& output,
+                     const exec::team& team,
                      const std::vector<uint32_t>* order) {
     if (std::filesystem::exists(output) || std::filesystem::exists(output + ".partial"))
         throw std::runtime_error("refusing to overwrite disk flat artifact");
     // Zero when the index has no complete IVF (then the flat file cannot vouch for one).
     uint64_t ivf_identity = 0;
     try {
-        ivf_identity = storage::ivf_fingerprint(index);
+        ivf_identity = storage::ivf_fingerprint(index, team);
     } catch (const std::invalid_argument&) {
     }
     const tier_source source(index);
@@ -199,7 +200,7 @@ void build_disk_flat(const one_bit_index& index,
         sequence = *order;
     else
         std::iota(sequence.begin(), sequence.end(), 0u);
-    const auto image = flat_image(source, sequence, index_identity(source), ivf_identity);
+    const auto image = flat_image(source, sequence, index_identity(source, team), ivf_identity);
     const auto partial = output + ".partial";
     {
         file out(partial, O_WRONLY | O_CREAT | O_EXCL);
@@ -229,13 +230,16 @@ struct flat_store::impl {
     mutable std::once_flag by_offset_once;
     mutable std::vector<uint32_t> by_offset;
 
-    impl(const std::string& file_path, const tier_source& source, verify mode)
+    impl(const std::string& file_path,
+         const tier_source& source,
+         const exec::team& team,
+         verify mode)
         : source(source), path(file_path) {
         io::striped_handle in(path, O_RDONLY);
         io::pread_striped(in.view(), &stored_header, sizeof(stored_header), 0);
         check_header(stored_header);
-        const auto id =
-            mode == verify::kFull ? index_identity(source) : index_shape_identity(source);
+        const auto id = mode == verify::kFull ? index_identity(source, team)
+                                              : index_shape_identity(source, team);
         if (stored_header.num_tokens != id[0] || stored_header.dim != id[1] ||
             stored_header.padded_dim != id[2] || stored_header.num_docs != id[3] ||
             (mode == verify::kFull && stored_header.signs != id[4]) ||
@@ -270,20 +274,23 @@ struct flat_store::impl {
     }
 };
 
-flat_store::flat_store(const std::string& path, const tier_source& source, verify mode)
-    : state_(std::make_unique<impl>(path, source, mode)) {}
+flat_store::flat_store(const std::string& path,
+                       const tier_source& source,
+                       const exec::team& team,
+                       verify mode)
+    : state_(std::make_unique<impl>(path, source, team, mode)) {}
 
 uint64_t flat_store::signs_identity() const {
     return state_->stored_header.signs;
 }
 
-void flat_store::load_resident() {
+void flat_store::load_resident(const exec::team& team) {
     auto& state = *state_;
     if (!state.resident.empty())
         return;
     io::load_timer step("flat.read", state.stored_header.file_end);
     io::byte_buffer bytes(state.stored_header.file_end);
-    io::bulk_read(state.path, 0, bytes.data(), bytes.size());
+    io::bulk_read(state.path, 0, bytes.data(), bytes.size(), team);
     state.resident = std::move(bytes);
 }
 
