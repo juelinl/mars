@@ -2,6 +2,11 @@
 // The golden corpus (golden_test, api_test): kTokens tokens around kCentres centres in documents
 // of 1..40 tokens, and kQueries queries of 32 tokens drawn the same way, all fixed by the seed;
 // and the fixed document and IVF orders the golden index is built at.
+//
+// The numbers are the same from every compiler, standard library and CPU: std::mt19937_64 is fixed
+// by the standard (std::normal_distribution is not, and its numbers differ between libstdc++
+// versions), every product is exact (so a fused multiply-add gives the same result), and the only
+// roundings are conversions, sums, a square root and a division, each fixed by IEEE 754.
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -14,25 +19,34 @@ namespace golden {
 inline constexpr int kDim = 128, kTokens = 6000, kCentres = 32, kLeaves = 64, kQueries = 24,
                      kQueryTokens = 32, kK = 10;
 
+// An approximately standard normal draw, times `scale` / 2^24: the sum of twelve 24-bit uniform
+// integers minus their mean (variance 1 in units of 2^24), converted to float once.
+inline float normal(std::mt19937_64& rng, int64_t scale) {
+    int64_t sum = -6 * (int64_t(1) << 24);
+    for (int i = 0; i < 12; ++i)
+        sum += int64_t(rng() >> 40);
+    return float(sum * scale) * 0x1p-24f;
+}
+
 // Writes DIR/raw.bin and DIR/doclens.bin; returns the queries and the document count.
 inline void write_inputs(const std::filesystem::path& dir,
                          std::vector<float>& queries,
                          size_t& documents) {
     std::mt19937_64 rng(11);
-    std::normal_distribution<float> normal(0.f, 1.f);
     std::vector<float> centre(size_t(kCentres) * kDim);
     for (auto& x : centre)
-        x = normal(rng);
+        x = normal(rng, 1);
     auto token = [&](float* out) {
         const int c = int(rng() % kCentres);
-        float norm = 0;
+        double norm = 0;  // a float times itself is exact in double
         for (int j = 0; j < kDim; ++j) {
-            out[j] = centre[size_t(c) * kDim + j] + 0.4f * normal(rng);
-            norm += out[j] * out[j];
+            // Noise of standard deviation 13/32: an exact product, a single rounding.
+            out[j] = centre[size_t(c) * kDim + j] + normal(rng, 13) * 0x1p-5f;
+            norm += double(out[j]) * out[j];
         }
-        norm = std::sqrt(norm);
+        const auto length = float(std::sqrt(norm));
         for (int j = 0; j < kDim; ++j)
-            out[j] /= norm;
+            out[j] /= length;
     };
     std::vector<int> lens;
     for (int n = 0; n < kTokens;) {
