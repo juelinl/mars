@@ -153,16 +153,21 @@ float maxsim_amx(const residual_document& doc,
     if (rows.size() < blocks * chunks * 1024)
         rows.resize(blocks * chunks * 1024);
     factors.resize(doc.count);
+    // thread_local buffers are reached once, through a pointer: with -fPIC (libmars, the Python
+    // module) each access is a __tls_get_addr call, which inside a loop spills the vector
+    // registers around it.
+    uint8_t* const tile_rows = rows.data();
+    float* const token_factors = factors.data();
     // Zero the padding rows of the last block (rows used .. 15 of each of its chunk tiles).
     const size_t used = doc.count - 16 * (blocks - 1);
     if (used < 16)
         for (size_t k = 0; k < chunks; ++k)
             std::memset(
-                rows.data() + ((blocks - 1) * chunks + k) * 1024 + used * 64, 0, (16 - used) * 64);
-    load_scales(doc, factors.data());
+                tile_rows + ((blocks - 1) * chunks + k) * 1024 + used * 64, 0, (16 - used) * 64);
+    load_scales(doc, token_factors);
     // Under the optimized schedule, blocks are decoded just before group 0 first uses them.
     auto decode = [&](size_t block) {
-        decode_block(doc, block, chunks, rows.data() + block * chunks * 1024);
+        decode_block(doc, block, chunks, tile_rows + block * chunks * 1024);
     };
     // --amx-schedule (residual.hpp): decode_first and naive decode every block before any tile
     // work. The bounds and argmax forms run naive as decode_first.
@@ -175,6 +180,7 @@ float maxsim_amx(const residual_document& doc,
         delta_lanes.assign(L.lanes, 0.f);
         std::copy(delta, delta + num_query_tokens, delta_lanes.begin());
     }
+    const float* const delta_by_lane = delta_lanes.data();
     const __m512 none = _mm512_set1_ps(-std::numeric_limits<float>::infinity());
     float wide_sum[2] = {0, 0};
     if (schedule != amx_schedule::kOptimized)
@@ -184,7 +190,7 @@ float maxsim_amx(const residual_document& doc,
         if (schedule == amx_schedule::kOptimized)
             decode(block);
     };
-    amx_document d{&doc, dim, chunks, blocks, rows.data(), nullptr};
+    amx_document d{&doc, dim, chunks, blocks, tile_rows, nullptr};
     if (eight && used < 16) {  // a partial 8-bit block: its codes copied into 16 zero-padded rows
         tail.assign(16 * dim, 0);
         std::memcpy(tail.data(), doc.records + 16 * (blocks - 1) * dim, used * dim);
@@ -205,6 +211,7 @@ float maxsim_amx(const residual_document& doc,
         thread_local aligned_vector_64<float> matrix;  // [token][16 query lanes] of one query group
         if (matrix.size() < blocks * 256)
             matrix.resize(blocks * 256);
+        float* const token_scores = matrix.data();
         for (size_t g = 0; g < groups; ++g) {
             const __m512 s = _mm512_load_ps(L.scale.data() + 16 * g),
                          cb = _mm512_load_ps(L.cbex_lanes.data() + 16 * g);
@@ -212,8 +219,8 @@ float maxsim_amx(const residual_document& doc,
             const int8_t* low = q8 ? nullptr : L.low.data() + g * chunks * 1024;
             for (size_t b = 0; b < blocks; ++b) {
                 const size_t n = std::min<size_t>(16, doc.count - 16 * b);
-                float* out = matrix.data() + 256 * b;
-                const float* f = factors.data() + 16 * b;
+                float* out = token_scores + 256 * b;
+                const float* f = token_factors + 16 * b;
                 if (q8 && eight) {
                     blocks8_q8(d, b, high);
                     _tile_stored(0, acc[0], 64);
@@ -240,7 +247,7 @@ float maxsim_amx(const residual_document& doc,
             // The MaxSim pass: per query lane, the maximum over the stored token rows.
             __m512 best = _mm512_set1_ps(-std::numeric_limits<float>::infinity());
             for (size_t r = 0; r < doc.count; ++r)
-                best = _mm512_max_ps(best, _mm512_load_ps(matrix.data() + 16 * r));
+                best = _mm512_max_ps(best, _mm512_load_ps(token_scores + 16 * r));
             bad |= nonfinite_lanes(best);
             alignas(64) float lanes[16];
             _mm512_store_ps(lanes, best);
@@ -258,8 +265,7 @@ float maxsim_amx(const residual_document& doc,
         const int8_t* high = L.high.data() + g * chunks * 1024;
         const int8_t* low = q8 ? nullptr : L.low.data() + g * chunks * 1024;
         __m512 best = _mm512_set1_ps(-std::numeric_limits<float>::infinity());
-        widened_lanes widened{
-            delta ? _mm512_load_ps(delta_lanes.data() + 16 * g) : none, none, none};
+        widened_lanes widened{delta ? _mm512_load_ps(delta_by_lane + 16 * g) : none, none, none};
         widened_lanes* w = delta ? &widened : nullptr;
         __m512i token = _mm512_setzero_si512();
         __m512i* tk = winner ? &token : nullptr;
@@ -274,7 +280,7 @@ float maxsim_amx(const residual_document& doc,
                 _tile_stored(1, acc[1], 64);
                 epilogue<true, true>(acc,
                                      std::min<size_t>(16, doc.count - 16 * b),
-                                     factors.data() + 16 * b,
+                                     token_factors + 16 * b,
                                      s,
                                      cb,
                                      best,
@@ -294,10 +300,10 @@ float maxsim_amx(const residual_document& doc,
                 // Block b from acc[0]; block b + 1 from acc + 2, which puts its accumulator in
                 // the epilogue's acc[0] position.
                 epilogue<false, true>(
-                    acc, 16, factors.data() + 16 * b, s, cb, best, w, tk, int32_t(16 * b));
+                    acc, 16, token_factors + 16 * b, s, cb, best, w, tk, int32_t(16 * b));
                 epilogue<false, true>(acc + 2,
                                       std::min<size_t>(16, doc.count - 16 * (b + 1)),
-                                      factors.data() + 16 * (b + 1),
+                                      token_factors + 16 * (b + 1),
                                       s,
                                       cb,
                                       best,
@@ -312,7 +318,7 @@ float maxsim_amx(const residual_document& doc,
                 _tile_stored(0, acc[0], 64);
                 epilogue<false, true>(acc,
                                       doc.count - 16 * b,
-                                      factors.data() + 16 * b,
+                                      token_factors + 16 * b,
                                       s,
                                       cb,
                                       best,
@@ -331,7 +337,7 @@ float maxsim_amx(const residual_document& doc,
                 _tile_stored(3, acc[3], 64);
                 epilogue<true>(acc,
                                std::min<size_t>(16, doc.count - 16 * b),
-                               factors.data() + 16 * b,
+                               token_factors + 16 * b,
                                s,
                                cb,
                                best,
@@ -353,10 +359,10 @@ float maxsim_amx(const residual_document& doc,
                 // Block b from acc[0] and acc[1] (high, low); block b + 1 from acc + 2, so
                 // acc[2] and acc[3].
                 epilogue<false>(
-                    acc, 16, factors.data() + 16 * b, s, cb, best, w, tk, int32_t(16 * b));
+                    acc, 16, token_factors + 16 * b, s, cb, best, w, tk, int32_t(16 * b));
                 epilogue<false>(acc + 2,
                                 std::min<size_t>(16, doc.count - 16 * (b + 1)),
-                                factors.data() + 16 * (b + 1),
+                                token_factors + 16 * (b + 1),
                                 s,
                                 cb,
                                 best,
@@ -372,7 +378,7 @@ float maxsim_amx(const residual_document& doc,
                 _tile_stored(1, acc[1], 64);
                 epilogue<false>(acc,
                                 doc.count - 16 * b,
-                                factors.data() + 16 * b,
+                                token_factors + 16 * b,
                                 s,
                                 cb,
                                 best,

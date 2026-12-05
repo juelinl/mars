@@ -139,18 +139,22 @@ float one_bit_maxsim_amx(const query_layout& L,
     thread_local aligned_vector_64<uint8_t> rows;
     if (rows.size() < blocks * chunks * 1024)
         rows.resize(blocks * chunks * 1024);
+    // thread_local buffers are reached once, through a pointer: with -fPIC (libmars, the Python
+    // module) each access is a __tls_get_addr call, which inside a loop spills the vector
+    // registers around it.
+    uint8_t* const tile_rows = rows.data();
     const size_t used = count - 16 * (blocks - 1);
     if (used < 16)
         for (size_t k = 0; k < chunks; ++k)
             std::memset(
-                rows.data() + ((blocks - 1) * chunks + k) * 1024 + used * 64, 0, (16 - used) * 64);
+                tile_rows + ((blocks - 1) * chunks + k) * 1024 + used * 64, 0, (16 - used) * 64);
     (void)words;
     const auto& dec = decoder_for(dim);
     auto decode = [&](size_t b) {
         dec.decode(reinterpret_cast<const uint8_t*>(sign_words) + 16 * b * (dim / 8),
                    std::min<size_t>(16, count - 16 * b),
                    [&](size_t t, size_t k, __m512i row) {
-                       _mm512_store_si512(rows.data() + (b * chunks + k) * 1024 + t * 64, row);
+                       _mm512_store_si512(tile_rows + (b * chunks + k) * 1024 + t * 64, row);
                    });
     };
     // --amx-schedule (rerank/residual.hpp): decode_first and naive decode every block before any
@@ -165,7 +169,7 @@ float one_bit_maxsim_amx(const query_layout& L,
     };
     // The block kernels read 4-bit-style rows: describe the buffer as such.
     const residual_document shape{count, dim, 4, nullptr, nullptr};
-    const amx_document d{&shape, dim, chunks, blocks, rows.data(), nullptr};
+    const amx_document d{&shape, dim, chunks, blocks, tile_rows, nullptr};
     thread_local bool configured = false;
     if (!configured) {
         configure();
@@ -182,6 +186,8 @@ float one_bit_maxsim_amx(const query_layout& L,
             matrix.resize(blocks * 256);
         if (!factors && integers.size() < blocks * 256)
             integers.resize(blocks * 256);
+        float* const token_scores = matrix.data();
+        int32_t* const token_sums = integers.data();
         for (size_t g = 0; g < L.lanes / 16; ++g) {
             const __m512 s = _mm512_load_ps(L.scale.data() + 16 * g),
                          cb = _mm512_load_ps(L.cb1_lanes.data() + 16 * g);
@@ -200,14 +206,14 @@ float one_bit_maxsim_amx(const query_layout& L,
                 if (factors) {
                     if (q8)
                         epilogue_store<false, true>(
-                            acc, n, factors + 16 * b, s, cb, matrix.data() + 256 * b);
+                            acc, n, factors + 16 * b, s, cb, token_scores + 256 * b);
                     else
                         epilogue_store<false>(
-                            acc, n, factors + 16 * b, s, cb, matrix.data() + 256 * b);
+                            acc, n, factors + 16 * b, s, cb, token_scores + 256 * b);
                 } else
                     for (size_t r = 0; r < n; ++r)
                         _mm512_store_si512(
-                            integers.data() + 256 * b + 16 * r,
+                            token_sums + 256 * b + 16 * r,
                             q8 ? _mm512_load_si512(acc[0][r])
                                : _mm512_add_epi32(
                                      _mm512_slli_epi32(_mm512_load_si512(acc[0][r]), 8),
@@ -216,11 +222,11 @@ float one_bit_maxsim_amx(const query_layout& L,
             __m512 best = _mm512_set1_ps(-std::numeric_limits<float>::infinity());
             if (factors)
                 for (size_t r = 0; r < count; ++r)
-                    best = _mm512_max_ps(best, _mm512_load_ps(matrix.data() + 16 * r));
+                    best = _mm512_max_ps(best, _mm512_load_ps(token_scores + 16 * r));
             else {
                 __m512i top = _mm512_set1_epi32(std::numeric_limits<int32_t>::min());
                 for (size_t r = 0; r < count; ++r)
-                    top = _mm512_max_epi32(top, _mm512_load_si512(integers.data() + 16 * r));
+                    top = _mm512_max_epi32(top, _mm512_load_si512(token_sums + 16 * r));
                 best = _mm512_fmsub_ps(_mm512_cvtepi32_ps(top), s, cb);
             }
             bad |= nonfinite_lanes(best);

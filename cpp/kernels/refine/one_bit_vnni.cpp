@@ -309,8 +309,11 @@ float one_bit_maxsim_vnni(const query_layout& L,
     thread_local aligned_vector_64<uint8_t> bytes;
     if (bytes.size() < count * L.dim)
         bytes.resize(count * L.dim);
-    expand(codes, count, L.dim, bytes.data());
-    return score(L, bytes.data(), factors, count);
+    // Reached once, through pointers (as in refine/one_bit_amx.cpp): with -fPIC a thread_local access
+    // is a __tls_get_addr call, which in a loop spills the vector registers around it.
+    uint8_t* const token_bytes = bytes.data();
+    expand(codes, count, L.dim, token_bytes);
+    return score(L, token_bytes, factors, count);
 }
 
 void one_bit_argmax_vnni(const query_layout& L,
@@ -325,7 +328,8 @@ void one_bit_argmax_vnni(const query_layout& L,
     thread_local aligned_vector_64<uint8_t> bytes;
     if (bytes.size() < count * L.dim)
         bytes.resize(count * L.dim);
-    expand(codes, count, L.dim, bytes.data());
+    uint8_t* const token_bytes = bytes.data();
+    expand(codes, count, L.dim, token_bytes);
     const size_t groups = L.lanes / 16;
     for (size_t g0 = 0; g0 < groups; g0 += 2) {
         __m512i top[2] = {_mm512_set1_epi32(std::numeric_limits<int32_t>::min()),
@@ -333,9 +337,9 @@ void one_bit_argmax_vnni(const query_layout& L,
         __m512i win[2] = {_mm512_set1_epi32(-1), _mm512_set1_epi32(-1)};
         const size_t pair = std::min<size_t>(2, groups - g0);
         if (pair == 2)
-            argmax_tokens<2>(L, g0, bytes.data(), count, top, win);
+            argmax_tokens<2>(L, g0, token_bytes, count, top, win);
         else
-            argmax_tokens<1>(L, g0, bytes.data(), count, top, win);
+            argmax_tokens<1>(L, g0, token_bytes, count, top, win);
         for (size_t g = 0; g < pair; ++g) {
             alignas(64) int32_t lanes[16];
             _mm512_store_si512(lanes, win[g]);

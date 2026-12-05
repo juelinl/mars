@@ -238,10 +238,14 @@ float maxsim_blocked(const residual_document& doc,
     thread_local std::vector<float> factors;
     codes.resize(doc.count * dim);
     factors.resize(doc.count);
+    // Reached once, through pointers (as in refine/one_bit_amx.cpp): with -fPIC a thread_local access
+    // is a __tls_get_addr call, which in a loop spills the vector registers around it.
+    float* const token_codes = codes.data();
+    float* const token_factors = factors.data();
     for (size_t t = 0; t < doc.count; ++t) {
-        factors[t] = scale_of(doc, t);
+        token_factors[t] = scale_of(doc, t);
         for (size_t i = 0; i < dim; i += 16)
-            _mm512_store_ps(codes.data() + t * dim + i, _mm512_cvtepi32_ps(decode16(doc, t, i)));
+            _mm512_store_ps(token_codes + t * dim + i, _mm512_cvtepi32_ps(decode16(doc, t, i)));
     }
     alignas(64) float best[64];
     alignas(64) int32_t token[64];
@@ -255,19 +259,19 @@ float maxsim_blocked(const residual_document& doc,
         const float* cbex = layout.cbex_lanes.data() + 16 * g0;
         const __mmask16 bad = groups - g0 >= 2 ? tokens<2, A>(transposed,
                                                               layout.lanes,
-                                                              codes.data(),
+                                                              token_codes,
                                                               dim,
                                                               cbex,
-                                                              factors.data(),
+                                                              token_factors,
                                                               doc.count,
                                                               best,
                                                               token)
                                                : tokens<1, A>(transposed,
                                                               layout.lanes,
-                                                              codes.data(),
+                                                              token_codes,
                                                               dim,
                                                               cbex,
-                                                              factors.data(),
+                                                              token_factors,
                                                               doc.count,
                                                               best,
                                                               token);

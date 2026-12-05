@@ -355,9 +355,13 @@ float residual_maxsim_vnni(const residual_document& doc,
     thread_local std::vector<float> factors;
     codes.resize(doc.count * dim);
     factors.resize(doc.count);
-    load_scales(doc, factors.data());
+    // Reached once, through pointers (as in refine/one_bit_amx.cpp): with -fPIC a thread_local access
+    // is a __tls_get_addr call, which in a loop spills the vector registers around it.
+    int16_t* const token_codes = codes.data();
+    float* const token_factors = factors.data();
+    load_scales(doc, token_factors);
     for (size_t t = 0; t < doc.count; ++t)
-        decode(doc, t, codes.data() + t * dim);
+        decode(doc, t, token_codes + t * dim);
     const size_t groups = L.lanes / 16;
     float sum = 0;
     for (size_t g0 = 0; g0 < groups; g0 += 2) {
@@ -365,9 +369,9 @@ float residual_maxsim_vnni(const residual_document& doc,
                           _mm512_set1_ps(-std::numeric_limits<float>::infinity())};
         const bool pair = groups - g0 >= 2;
         if (pair)
-            tokens<2>(L, g0, codes.data(), factors.data(), doc.count, best);
+            tokens<2>(L, g0, token_codes, token_factors, doc.count, best);
         else
-            tokens<1>(L, g0, codes.data(), factors.data(), doc.count, best);
+            tokens<1>(L, g0, token_codes, token_factors, doc.count, best);
         if (nonfinite_lanes(best[0]) | (pair ? nonfinite_lanes(best[1]) : 0))
             throw std::runtime_error("nonfinite disk residual score");
         alignas(64) float lanes[32];
@@ -398,23 +402,26 @@ void residual_maxsim_bounds_vnni(const residual_document& doc,
     thread_local aligned_vector_64<float> lanes_delta;
     codes.resize(doc.count * dim);
     factors.resize(doc.count);
+    int16_t* const token_codes = codes.data();
+    float* const token_factors = factors.data();
     lanes_delta.assign(L.lanes, 0.f);
     std::copy(delta, delta + num_query_tokens, lanes_delta.begin());
-    load_scales(doc, factors.data());
+    const float* const delta_by_lane = lanes_delta.data();
+    load_scales(doc, token_factors);
     for (size_t t = 0; t < doc.count; ++t)
-        decode(doc, t, codes.data() + t * dim);
+        decode(doc, t, token_codes + t * dim);
     const size_t groups = L.lanes / 16;
     const __m512 none = _mm512_set1_ps(-std::numeric_limits<float>::infinity());
     // Summed as residual_maxsim_vnni sums, so the score is bit-identical to it.
     float sum[3] = {0, 0, 0};
     for (size_t g0 = 0; g0 < groups; g0 += 2) {
         __m512 best[2] = {none, none};
-        widened wide{lanes_delta.data(), {none, none}, {none, none}};
+        widened wide{delta_by_lane, {none, none}, {none, none}};
         const bool pair = groups - g0 >= 2;
         if (pair)
-            tokens<2, kEnds>(L, g0, codes.data(), factors.data(), doc.count, best, &wide);
+            tokens<2, kEnds>(L, g0, token_codes, token_factors, doc.count, best, &wide);
         else
-            tokens<1, kEnds>(L, g0, codes.data(), factors.data(), doc.count, best, &wide);
+            tokens<1, kEnds>(L, g0, token_codes, token_factors, doc.count, best, &wide);
         if (nonfinite_lanes(best[0]) | (pair ? nonfinite_lanes(best[1]) : 0))
             throw std::runtime_error("nonfinite disk residual score");
         const __m512* parts[3] = {wide.lo, best, wide.hi};
@@ -446,9 +453,11 @@ float residual_maxsim_argmax_vnni(const residual_document& doc,
     thread_local std::vector<float> factors;
     codes.resize(doc.count * dim);
     factors.resize(doc.count);
-    load_scales(doc, factors.data());
+    int16_t* const token_codes = codes.data();
+    float* const token_factors = factors.data();
+    load_scales(doc, token_factors);
     for (size_t t = 0; t < doc.count; ++t)
-        decode(doc, t, codes.data() + t * dim);
+        decode(doc, t, token_codes + t * dim);
     const size_t groups = L.lanes / 16;
     float sum = 0;  // summed as residual_maxsim_vnni sums: the score is bit-identical to it
     for (size_t g0 = 0; g0 < groups; g0 += 2) {
@@ -457,11 +466,9 @@ float residual_maxsim_argmax_vnni(const residual_document& doc,
         __m512i token[2] = {_mm512_setzero_si512(), _mm512_setzero_si512()};
         const bool pair = groups - g0 >= 2;
         if (pair)
-            tokens<2, kWinners>(
-                L, g0, codes.data(), factors.data(), doc.count, best, nullptr, token);
+            tokens<2, kWinners>(L, g0, token_codes, token_factors, doc.count, best, nullptr, token);
         else
-            tokens<1, kWinners>(
-                L, g0, codes.data(), factors.data(), doc.count, best, nullptr, token);
+            tokens<1, kWinners>(L, g0, token_codes, token_factors, doc.count, best, nullptr, token);
         if (nonfinite_lanes(best[0]) | (pair ? nonfinite_lanes(best[1]) : 0))
             throw std::runtime_error("nonfinite disk residual score");
         alignas(64) float lanes[32];
