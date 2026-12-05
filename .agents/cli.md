@@ -36,7 +36,7 @@ mars_tune INDEX QUERIES GT [options]
 | `--no-write` | | do not write `INDEX/tuning.json` |
 | `--out FILE` | | also write the chosen settings as a plan |
 | `--k N` | 100 | Recall@k and results per query |
-| `--tiers I,F,R` | `ram,ssd,ssd` | placement, as `mars_search` |
+| `--tiers I,F,R` | `ram,ram,ssd` | placement, as `mars_search` |
 | `--threads N`, `--lanes N` | all CPUs, 1 | execution, as `mars_search` |
 | `--kernels K`, `--device D` | `auto`, `auto` | as `mars_search` |
 | `--queries N`, `--first Q` | all, 0 | the training queries: a slice of the query file |
@@ -58,7 +58,7 @@ mars_search INDEX QUERIES [options]
 | | `--c-shortlist C` | 0.975 | C_shortlist: the adaptive shortlist's confidence, in (0.5, 1) |
 | | `--plan FILE` | | several settings, `NAME N_PROBE K_DOC [C_SHORTLIST]` per line |
 | | `--k N` | 100 | results per query |
-| placement | `--tiers I,F,R` | `ram,ssd,ssd` | `ram` or `ssd` for the IVF, flat and residual tiers |
+| placement | `--tiers I,F,R` | `ram,ram,ssd` | `ram` or `ssd` for the IVF, flat and residual tiers |
 | execution | `--threads N` | all CPUs | worker threads |
 | | `--lanes N` | 1 | queries in flight |
 | | `--kernels K` | `auto` | `auto`, `amx`, `vnni`, `avx512` or `scalar` |

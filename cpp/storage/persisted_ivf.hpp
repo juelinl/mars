@@ -3,7 +3,7 @@
 // codes and document IDs, behind a checksummed header and a leaf table (offset, token count,
 // payload size, CRC per leaf). The resident backend loads it whole into DRAM; the partition
 // backend reads it leaf by leaf from SSD. Leaves may be stored in any order, so a placement
-// can put co-probed leaves next to each other (persisted_ivf_image). docs/formats.md describes
+// can put co-probed leaves next to each other (persisted_ivf_image). .agents/formats.md describes
 // the file.
 #include <cstdint>
 #include <functional>

@@ -57,7 +57,7 @@ nothing that the three knobs above could not:
 
 | Option | Default | Meaning |
 |---|---|---|
-| `--tiers I,F,R` | `ram,ssd,ssd` | where the IVF, flat and residual tiers live: `ram` (loaded into DRAM at start-up) or `ssd` (read with O_DIRECT during each query) |
+| `--tiers I,F,R` | `ram,ram,ssd` | where the IVF, flat and residual tiers live: `ram` (loaded into DRAM at start-up) or `ssd` (read with O_DIRECT during each query) |
 
 The three placements of the paper are `ram,ram,ram` (all DRAM), `ram,ram,ssd` (hybrid) and `ssd,ssd,ssd` (all SSD);
 [Tuning](tuning.md#choose-a-placement) compares them. A tier on SSD needs a file system that supports O_DIRECT, such as

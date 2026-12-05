@@ -9,7 +9,7 @@ include "B/..." only if B is in ALLOWED[A]. Includes of files in the same
 directory and of vendored code (<Eigen/...>) are not checked. Only config,
 apps and tests may call current_settings / override_settings /
 reload_settings: library code gets typed settings from its owner.
-See docs/architecture.md and cpp/<module>/README.md.
+See .agents/architecture.md and cpp/<module>/README.md.
 """
 from __future__ import annotations
 

@@ -3,7 +3,7 @@
 #   ./build.sh [BUILD_DIR]          (default: build/ in this folder)
 # Needs Linux with io_uring, x86-64 with AVX-512 (AMX-INT8/BF16 for the fastest kernels), CMake >= 3.24, Ninja and a
 # C++20 compiler with OpenMP (tested: GCC 12 and 13 on Ubuntu 22.04 and 24.04). liburing, fmt and Eigen are vendored (cpp/third_party).
-# The programs end up in BUILD_DIR: mars_build, mars_search, mars_tune, mars_bundle (docs/cli.md). JOBS sets the
+# The programs end up in BUILD_DIR: mars_build, mars_search, mars_tune, mars_bundle (.agents/cli.md). JOBS sets the
 # parallelism (default: every CPU). ./check.sh also checks formatting and module layering.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)

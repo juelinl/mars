@@ -1,6 +1,6 @@
 // mars_tune: the fastest search setting (n_probe, K_doc, C_shortlist) for each recall target, measured
 // on training queries with their ground truth, in the placement and execution the index will serve
-// with. See docs/cli.md ("Tuning") and mars_tune --help.
+// with. See .agents/cli.md ("Tuning") and mars_tune --help.
 //
 //   mars_tune INDEX QUERIES GT [--targets LIST] [--margin M] [--repeats N] [--out FILE]
 //             [--k N] [--tiers I,F,R] [--threads N] [--lanes N] [--kernels K] [--device D]

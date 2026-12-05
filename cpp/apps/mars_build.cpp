@@ -3,7 +3,7 @@
 //   mars_build DATA DOCLENS OUT [--threads N] [--config FILE] [--shard-root DIR ...]
 //              [--print-config]
 //
-// DATA: the token embeddings (emb.f16.bin, emb.bin or emb.npy; docs/data.md), DOCLENS: the
+// DATA: the token embeddings (emb.f16.bin, emb.bin or emb.npy; .agents/data.md), DOCLENS: the
 // documents' token counts, OUT: the index directory to create. The build uses the paper's
 // configuration (construction/build_config.hpp), with the partition sized from the corpus as the
 // paper sized it; --config FILE overrides any of its keys with a JSON object (e.g.

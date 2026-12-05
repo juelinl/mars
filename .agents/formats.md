@@ -101,7 +101,7 @@ the index, and with `--target T` the tuned setting. One JSON object:
 | `gamma_fit` | the fit and its check, as `[GAMMA]` printed it |
 | `entries` | one per placement and k that was tuned (a new run for the same `tiers` and `k` replaces its entry) |
 
-Each entry: `tiers` (e.g. `"ram,ssd,ssd"`), `k`, `gamma` (the gamma its settings were tuned with), `margin` (`--margin`),
+Each entry: `tiers` (e.g. `"ram,ram,ssd"`), `k`, `gamma` (the gamma its settings were tuned with), `margin` (`--margin`),
 `queries` (training queries), `threads`, `lanes` and `kernels` (the execution the speed was measured in), and
 `settings`, one per reachable target: `target`, `required` (target + min(margin, (1 - target) / 10)), `nprobe`, `k_doc`, `c_shortlist`, and
 the training `recall` and `qps`. `mars_search --target T` runs the setting with the highest `qps` among those with

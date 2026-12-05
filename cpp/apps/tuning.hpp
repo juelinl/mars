@@ -1,5 +1,5 @@
 #pragma once
-// An index's tuning file, INDEX/tuning.json (docs/formats.md): what mars_tune measured, read by
+// An index's tuning file, INDEX/tuning.json (.agents/formats.md): what mars_tune measured, read by
 // mars_search. It holds the fitted gamma of the adaptive shortlist and, per placement (tiers) and
 // k, the fastest setting found for each recall target.
 #include <cstddef>
