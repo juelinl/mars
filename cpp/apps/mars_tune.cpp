@@ -29,8 +29,8 @@
 #include "core/print.hpp"
 #include "engine.hpp"
 #include "search/corpus_shape.hpp"
+#include "search/tuning.hpp"
 #include "search_options.hpp"
-#include "tuning.hpp"
 
 using namespace fmt::literals;
 
@@ -638,8 +638,8 @@ int main(int argc, char** argv) {
         tuner tuning(options, eng, queries, tokens, dim, rows, std::move(ground_truth));
 
         // Gamma: given, the index's fitted one, or fitted now on up to 500 training queries.
-        const std::string path = tuning_path(search.bundle);
-        auto file = read_tuning(path);
+        const std::string path = search::tuning_path(search.bundle);
+        auto file = search::read_tuning(path);
         double gamma = 0;
         bool fitted = false;
         if (options.gamma == "fit" || (options.gamma == "auto" && !(file.gamma > 0))) {
@@ -922,7 +922,7 @@ int main(int argc, char** argv) {
                                 "c"_a = target_choice.best.c());
         }
         if (options.write) {
-            tuning_entry entry;
+            search::tuning_entry entry;
             entry.tiers = search.tiers();
             entry.k = search.k;
             entry.gamma = gamma;
@@ -943,8 +943,8 @@ int main(int argc, char** argv) {
             if (!fitted && options.gamma != "auto")
                 print_line("(tuning.json keeps its fitted gamma; this entry was tuned with {g:g})",
                            "g"_a = gamma);
-            put_entry(file, entry);
-            write_tuning(path, file);
+            search::put_entry(file, entry);
+            search::write_tuning(path, file);
             print_line("\nSettings written to {path} (mars_search --target T)", "path"_a = path);
         }
         if (!options.out.empty()) {

@@ -1,5 +1,5 @@
-// An index's tuning file (apps/tuning.hpp).
-#include "tuning.hpp"
+// An index's tuning file (search/tuning.hpp).
+#include "search/tuning.hpp"
 #include <fmt/format.h>
 #include <cstdio>
 #include <filesystem>
@@ -10,7 +10,7 @@
 
 using namespace fmt::literals;
 
-namespace mars::app {
+namespace mars::search {
 namespace {
 constexpr const char* kFormat = "mars-tuning-1";
 }
@@ -148,4 +148,4 @@ const tuned_setting& pick_setting(const tuning_entry& entry, double target) {
     }
     return *best;
 }
-}  // namespace mars::app
+}  // namespace mars::search

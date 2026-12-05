@@ -10,7 +10,8 @@ directory and of vendored code (<Eigen/...>) are not checked. Only config,
 apps and tests may call current_settings / override_settings /
 reload_settings: library code gets typed settings from its owner. Only apps
 and tests may include core/print.hpp: the library prints nothing and logs
-through core/log.hpp.
+through core/log.hpp. The public headers (include/mars/) include only each
+other and the standard library.
 See .agents/architecture.md and cpp/<module>/README.md.
 """
 from __future__ import annotations
@@ -23,6 +24,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CPP = ROOT / "cpp"
+PUBLIC = ROOT / "include" / "mars"
 
 ALLOWED = {
     "core": set(),
@@ -34,8 +36,9 @@ ALLOWED = {
     "storage": {"core", "exec", "io", "config"},
     "search": {"core", "exec", "io", "storage", "kernels", "trace", "config"},
     "construction": {"core", "exec", "io", "storage", "kernels", "search", "trace", "config"},
-    "apps": {"core", "exec", "io", "storage", "kernels", "search", "construction", "trace", "config"},
-    "tests": {"core", "exec", "io", "storage", "kernels", "search", "construction", "apps", "trace", "config"},
+    "api": {"core", "exec", "io", "storage", "kernels", "search", "construction", "trace", "config"},
+    "apps": {"core", "exec", "io", "storage", "kernels", "search", "construction", "trace", "config", "api"},
+    "tests": {"core", "exec", "io", "storage", "kernels", "search", "construction", "apps", "trace", "config", "api"},
 }
 MODULES = set(ALLOWED)
 INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
@@ -99,6 +102,10 @@ def main(argv=None) -> int:
                 continue
             if PRINT_HEADER in INCLUDE.findall(path.read_text(errors="replace")):
                 violations.append(f"{path.relative_to(ROOT)}: {src} includes {PRINT_HEADER} (log through core/log.hpp)")
+    for path in sorted(PUBLIC.glob("*.hpp")):
+        for target in INCLUDE.findall(path.read_text(errors="replace")):
+            if not target.startswith("mars/"):
+                violations.append(f"{path.relative_to(ROOT)}: a public header includes \"{target}\"")
     if args.list:
         for (src, dst), n in sorted(graph.items()):
             flag = "" if dst in ALLOWED[src] else "   <-- not allowed"

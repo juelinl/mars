@@ -28,10 +28,10 @@
 #include "search/stages/rerank/progressive.hpp"
 #include "search/stages/rerank/residual_store.hpp"
 #include "search/stages/routing/centroid_router.hpp"
+#include "search/tuning.hpp"
 #include "search_options.hpp"
 #include "storage/bundle.hpp"
 #include "trace/trace.hpp"
-#include "tuning.hpp"
 
 using namespace fmt::literals;
 
@@ -72,17 +72,17 @@ size_t positive(const std::string& text, const char* what) {
 // BUNDLE/tuning.json (mars_tune): its fitted gamma and, with --target, the tuned setting for the
 // run's tiers and k (with the gamma it was tuned with). Without the file: gamma 0.23.
 void apply_tuning(search_options& options) {
-    const auto path = tuning_path(options.bundle);
-    const auto file = read_tuning(path);
+    const auto path = search::tuning_path(options.bundle);
+    const auto file = search::read_tuning(path);
     if (options.target > 0) {
-        const auto* entry = find_entry(file, options.tiers(), options.k);
+        const auto* entry = search::find_entry(file, options.tiers(), options.k);
         if (!entry)
             throw std::invalid_argument(fmt::format(
                 "--target: {path} has no tuning for tiers {tiers} and k {k} (run mars_tune)",
                 "path"_a = path,
                 "tiers"_a = options.tiers(),
                 "k"_a = options.k));
-        const auto& tuned = pick_setting(*entry, options.target);
+        const auto& tuned = search::pick_setting(*entry, options.target);
         options.nprobe = tuned.nprobe;
         options.k_doc = tuned.k_doc;
         options.c_shortlist = tuned.c_shortlist;
@@ -599,8 +599,8 @@ int main(int argc, char** argv) {
         }
         if (options.print_config) {
             std::string device;
-            const auto config = mars::app::engine_config_of(
-                options, mars::app::device_profile(options.device, device));
+            const auto config =
+                mars::app::engine_config_of(options, mars::device_profile(options.device, device));
             mars::print_line(R"({{"options":{options},"io":"{io}","library":{library},)"
                              R"("kernels":{{"refine":"{refine}","rerank":"{rerank}"}}}})",
                              "options"_a = mars::app::options_json(options, device),

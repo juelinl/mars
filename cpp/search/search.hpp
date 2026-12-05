@@ -46,7 +46,7 @@ struct search_context {
 inline constexpr size_t kScanGroupBatch = 4;
 
 // Runs one query of num_query_tokens tokens (num_query_tokens x shape.dim floats) on the team's workers. Returns the top k
-// document ids, best first, and fills the trace when one is given. With the flat tier on SSD,
+// document ids, best first, fills `scores` with their scores and the trace when given. With the flat tier on SSD,
 // the documents whose records lie wholly in the pages that the candidates' reads cover
 // (page-mates) are refined too; they compete with the candidates for the shortlist.
 std::vector<size_t> search_query(const exec::team&,
@@ -54,5 +54,6 @@ std::vector<size_t> search_query(const exec::team&,
                                  const float* query,
                                  size_t num_query_tokens,
                                  const query_settings&,
-                                 trace::query_trace* = nullptr);
+                                 trace::query_trace* = nullptr,
+                                 std::vector<float>* scores = nullptr);
 }  // namespace mars::search

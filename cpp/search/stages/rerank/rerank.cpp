@@ -6,7 +6,8 @@
 namespace mars::search {
 std::vector<size_t> top_k(const std::vector<float>& exact,
                           const std::vector<size_t>& docs,
-                          size_t k) {
+                          size_t k,
+                          std::vector<float>* scores) {
     if (exact.size() != docs.size())
         throw std::runtime_error("exact score count mismatch");
     std::vector<size_t> rank(docs.size());
@@ -20,6 +21,11 @@ std::vector<size_t> top_k(const std::vector<float>& exact,
         std::nth_element(rank.begin(), rank.begin() + (keep - 1), rank.end(), better);
     rank.resize(keep);
     std::sort(rank.begin(), rank.end(), better);
+    if (scores) {
+        scores->resize(rank.size());
+        for (size_t i = 0; i < rank.size(); ++i)
+            (*scores)[i] = exact[rank[i]];
+    }
     for (auto& i : rank)
         i = docs[i];
     return rank;

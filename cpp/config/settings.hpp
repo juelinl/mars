@@ -60,4 +60,8 @@ struct device_settings {
 private:
     static device_settings parse(const std::map<std::string, std::string>& values);
 };
+
+// A device profile's MARS_* values by name: "auto" (an AWS i7i instance if the machine is one,
+// else generic), "i7i", "generic" or a profile file. `resolved` gets the name used.
+std::map<std::string, std::string> device_profile(const std::string& device, std::string& resolved);
 }  // namespace mars

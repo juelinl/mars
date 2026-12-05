@@ -144,7 +144,8 @@ std::vector<size_t> search_query(const exec::team& team,
                                  const float* query,
                                  size_t num_query_tokens,
                                  const query_settings& settings,
-                                 trace::query_trace* out) {
+                                 trace::query_trace* out,
+                                 std::vector<float>* scores) {
     check_parameters(query, num_query_tokens, settings);
     const auto& shape = ctx.shape;
     const auto& ivf = ctx.ivf;
@@ -200,6 +201,8 @@ std::vector<size_t> search_query(const exec::team& team,
                                  k);
     }
     std::vector<size_t> result;
+    if (scores)
+        scores->clear();
     if (!best.docs.empty()) {
         trace::span s(trace, stage::kRerank);
         // Calibration needs every document's exact score: with k and m the whole shortlist, no
@@ -229,7 +232,7 @@ std::vector<size_t> search_query(const exec::team& team,
             out.variances.assign(v.begin(), v.end());
         }
         const auto start = clock::now();
-        result = search::top_k(exact, best.docs, k);
+        result = search::top_k(exact, best.docs, k, scores);
         trace.detail("final_select_ms", ms_since(start));
     }
     if (out)

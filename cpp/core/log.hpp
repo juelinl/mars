@@ -9,24 +9,12 @@
 //
 // Set the sink before the library runs (it is read from many threads, without a lock).
 #include <fmt/format.h>
-#include <functional>
 #include <iterator>
 #include <string_view>
 #include <utility>
+#include "mars/log.hpp"  // log_level, log_sink, set_log_sink
 
 namespace mars {
-enum class log_level {
-    kInfo,      // facts about a load or a run
-    kProgress,  // build and load progress, diagnostics
-    kWarning,
-};
-
-// Receives one line, without its newline.
-using log_sink = std::function<void(log_level, std::string_view)>;
-
-// Replaces the sink (an empty function drops every line).
-void set_log_sink(log_sink sink);
-
 bool log_enabled();
 
 void log_message(log_level level, std::string_view line);

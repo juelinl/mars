@@ -248,34 +248,6 @@ search_options parse_search_options(int argc, char** argv) {
     return options;
 }
 
-std::map<std::string, std::string> device_profile(const std::string& device,
-                                                  std::string& resolved) {
-    std::string name = device;
-    if (name == "auto") {
-        std::ifstream product("/sys/devices/virtual/dmi/id/product_name");
-        std::string model;
-        std::getline(product, model);
-        name = model.rfind("i7i.", 0) == 0 ? "i7i" : "generic";
-    }
-    resolved = name;
-    // AWS i7i instance store. Its drives have 4 KiB physical sectors, so reads are 4 KiB aligned
-    // (reads at 512-byte offsets are slower), and only touching reads are merged (reading through
-    // a gap costs more than it saves). Registered files and read buffers save the per-read file
-    // lookup and page pinning; a buffer the kernel refuses to register falls back to ordinary
-    // reads.
-    if (name == "i7i")
-        return {{"MARS_DIRECT_ALIGN", "4096"},
-                {"MARS_DISK_COALESCE_GAP", "0"},
-                {"MARS_URING_FLAGS", "fixed_file,fixed_buffers"}};
-    // Read granularity from the file system (statx); touching reads merged.
-    if (name == "generic")
-        return {};
-    if (access(name.c_str(), R_OK))
-        throw std::invalid_argument("--device must be auto, i7i, generic or a readable file: " +
-                                    name);
-    return device_settings::read_file(name);
-}
-
 search::engine_config engine_config_of(const search_options& options,
                                        const std::map<std::string, std::string>& profile) {
     using search::placement;

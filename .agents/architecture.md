@@ -12,8 +12,16 @@ targets link the same way, so a program links only the top module it uses. Each 
 says what the module does and which modules it may depend on.
 
 ```
-core, exec, config, trace  <-  kernels, io  <-  storage  <-  search  <-  construction  <-  apps
+core, exec, config, trace  <-  kernels, io  <-  storage  <-  search  <-  construction  <-  api  <-  apps
 ```
+
+The public C++ API is `include/mars/` (`mars/mars.hpp` includes it all): `mars::build`, `mars::index` (open, search,
+info), `mars::estimate_memory`, the exceptions and the log sink. The `api` module implements it, and the shared library
+`libmars` is `api` over every module, exporting only the `MARS_API` symbols; programs that use it need neither the
+internal headers nor `-march=native`. The public headers include only each other and the standard library. The library
+prints nothing: modules log through `core/log.hpp`, which hands lines to the sink a program sets (the tools set
+`print_log`, which prints them as before), and only `apps` and `tests` include `core/print.hpp`. Errors leave the public
+functions as `mars::error` and its subclasses (`api/guard.hpp`).
 
 | Module | What it holds |
 |---|---|
@@ -26,7 +34,8 @@ core, exec, config, trace  <-  kernels, io  <-  storage  <-  search  <-  constru
 | `storage` | the index bundle (manifest, file checks, hashes) and the IVF file |
 | `search` | the serving engine: the index in memory, the tiers, the six stages and the policies that run batches of queries |
 | `construction` | `mars_build`'s pipeline: raw-embedding reader, two-level k-means, kNN graph, placement orders, tier writers |
-| `apps` | the four programs, and the code `mars_search` and `mars_tune` share (`engine`, `search_options`, `tuning`) |
+| `api` | the public API's implementation (`include/mars/`): opening and searching an index, building one, the CPU check and the exception boundary |
+| `apps` | the four programs, and the code `mars_search` and `mars_tune` share (`engine`, `search_options`); `mars_build` uses only the public API |
 | `tests` | one test program per component, run by `ctest` |
 
 A search is configured in two typed parts (`cpp/search/config.hpp`). The `engine_config` a searcher is loaded with

@@ -44,13 +44,14 @@ public:
     searcher(const searcher&) = delete;
     searcher& operator=(const searcher&) = delete;
 
-    // One query of `tokens` x dim floats on `team` (its workers and scratch). Queries on different
-    // teams may run concurrently.
+    // One query of `tokens` x dim floats on `team` (its workers and scratch): the top k ids, best
+    // first, and with `scores` their scores. Queries on different teams may run concurrently.
     std::vector<size_t> search(const exec::team& team,
                                const float* query,
                                size_t tokens,
                                const query_settings& settings,
-                               trace::query_trace* trace = nullptr) const;
+                               trace::query_trace* trace = nullptr,
+                               std::vector<float>* scores = nullptr) const;
 
     // The index's dimensions, counts and document offsets.
     const corpus_shape& shape() const { return shape_; }

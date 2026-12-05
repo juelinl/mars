@@ -44,6 +44,7 @@ struct request {
 // One query's result and timing.
 struct result {
     std::vector<size_t> ids;
+    std::vector<float> scores;  // the ids' scores
     trace::query_trace trace;
     // The query's wall time. Pipelined: from its routing to the end of its reranking.
     double ms = 0;

@@ -35,7 +35,7 @@ pass sequential(const request& request,
         auto run = [&]() -> const result& {
             const auto start = clock::now();
             q.ids = request.searcher->search(
-                team, batch.query(i), batch.tokens, request.settings, &q.trace);
+                team, batch.query(i), batch.tokens, request.settings, &q.trace, &q.scores);
             const auto end = clock::now();
             q.ms = q.latency_ms = since(start, end);
             q.start_ms = since(pass_start, start);
@@ -112,8 +112,12 @@ pass lanes(const request& request, const batch& batch, const lane_options& optio
                     const auto start = clock::now();
                     if (options.oldest_first)
                         team->set_priority(q);  // the oldest query in flight goes first
-                    res.ids = request.searcher->search(
-                        *team, batch.query(q), batch.tokens, request.settings, &res.trace);
+                    res.ids = request.searcher->search(*team,
+                                                       batch.query(q),
+                                                       batch.tokens,
+                                                       request.settings,
+                                                       &res.trace,
+                                                       &res.scores);
                     const auto end = clock::now();
                     res.ms = since(start, end);
                     res.start_ms = since(wall_start, start);

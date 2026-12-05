@@ -72,7 +72,6 @@ search_options parse_search_options(int argc, char** argv);
 const char* search_usage();
 // The device profile's MARS_* values (built-in name or file); `resolved` receives the profile
 // used ("i7i" for auto on an AWS i7i instance).
-std::map<std::string, std::string> device_profile(const std::string& device, std::string& resolved);
 // The searcher's load-time configuration for a run: the tiers' places, the kernels (--kernels),
 // the device profile's settings (`profile`), and the profile flag.
 search::engine_config engine_config_of(const search_options& options,

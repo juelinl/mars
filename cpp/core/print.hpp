@@ -14,7 +14,7 @@
 #include <iterator>
 #include <string_view>
 #include <utility>
-#include "core/log.hpp"
+#include "mars/log.hpp"  // log_level
 
 namespace mars {
 namespace detail {

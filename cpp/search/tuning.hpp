@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-namespace mars::app {
+namespace mars::search {
 // The fastest setting found for one recall target.
 struct tuned_setting {
     double target = 0, required = 0;  // required: target + margin, the training recall asked for
@@ -45,4 +45,4 @@ const tuning_entry* find_entry(const tuning_file& file, const std::string& tiers
 // The setting for `target`: the fastest among those tuned for a target >= `target`. Throws
 // listing the tuned targets when there is none.
 const tuned_setting& pick_setting(const tuning_entry& entry, double target);
-}  // namespace mars::app
+}  // namespace mars::search

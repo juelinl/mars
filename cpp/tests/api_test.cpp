@@ -1,0 +1,180 @@
+// The public API end to end, through include/mars/ only (it links libmars, not the modules):
+// builds the golden corpus with mars::build at the golden orders, opens it in the three placements
+// with one lane and with two, and checks that the ids equal cpp/tests/golden/ids.tsv, that scores
+// come best first, and that the errors, the index info and the memory estimate behave.
+//
+// Usage: api_test GOLDEN_DIR
+#include <unistd.h>
+#include <cmath>
+#include <cstdio>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <string>
+#include <vector>
+#include "golden_corpus.hpp"
+#include "mars/mars.hpp"
+
+namespace fs = std::filesystem;
+
+namespace {
+void check(bool ok, const std::string& what) {
+    if (!ok)
+        throw std::runtime_error(what);
+}
+
+std::map<std::string, std::string> read_tsv(const fs::path& path) {
+    std::map<std::string, std::string> out;
+    std::ifstream in(path);
+    check(bool(in), "cannot read " + path.string());
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto tab = line.find('\t');
+        if (!line.empty() && line[0] != '#' && tab != std::string::npos)
+            out[line.substr(0, tab)] = line.substr(tab + 1);
+    }
+    return out;
+}
+
+template <typename Error, typename Body>
+void expect_error(Body&& body, const std::string& what) {
+    try {
+        body();
+    } catch (const Error&) {
+        return;
+    }
+    throw std::runtime_error("expected an error: " + what);
+}
+
+struct setting {
+    const char* name;
+    size_t n_probe, k_doc;
+    double c_shortlist;
+};
+}  // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        std::fprintf(stderr, "usage: api_test GOLDEN_DIR\n");
+        return 2;
+    }
+    const fs::path dir = fs::temp_directory_path() / ("mars_api_" + std::to_string(getpid()));
+    try {
+        size_t log_lines = 0;
+        mars::set_log_sink([&](mars::log_level, std::string_view) { ++log_lines; });
+        fs::create_directories(dir);
+        std::vector<float> queries;
+        size_t documents = 0;
+        golden::write_inputs(dir, queries, documents);
+        golden::write_order(dir / "doc.u32", documents, 7);
+        golden::write_order(dir / "ivf.u32", golden::kLeaves, 5);
+        mars::build_options build;
+        build.threads = 4;
+        build.config_json =
+            R"({"partition": {"sample": 6000, "holdout": 300, "parents": 8, "leaves": )" +
+            std::to_string(golden::kLeaves) +
+            R"(, "coarse_points": 64, "backend": "fp32"}, "doc_order": ")" +
+            (dir / "doc.u32").string() + R"(", "ivf_order": ")" + (dir / "ivf.u32").string() +
+            R"(", "hash": true})";
+        const std::string path = (dir / "index").string();
+        mars::build((dir / "raw.bin").string(), (dir / "doclens.bin").string(), path, build);
+        check(log_lines > 0, "the build logged nothing to the sink");
+        expect_error<mars::invalid_argument_error>(
+            [&] {
+                mars::build(
+                    (dir / "raw.bin").string(), (dir / "doclens.bin").string(), path, build);
+            },
+            "building over an index");
+
+        const auto want = read_tsv(fs::path(argv[1]) / "ids.tsv");
+        const setting settings[] = {{"n8-k100-c95", 8, 100, 0.95}, {"n16-k300-c99", 16, 300, 0.99}};
+        const mars::placement placements[] = {
+            mars::placement::all_dram(), mars::placement::hybrid(), mars::placement::all_ssd()};
+        size_t compared = 0;
+        for (const auto& where : placements)
+            for (size_t lanes : {size_t(1), size_t(2)}) {
+                const auto index =
+                    mars::index::open(path, {.placement = where, .threads = 2, .lanes = lanes});
+                const auto& info = index.info();
+                check(info.dim == golden::kDim && info.num_documents == documents &&
+                          info.num_tokens == size_t(golden::kTokens) &&
+                          info.num_leaves == size_t(golden::kLeaves) && info.placement == where &&
+                          info.lanes == lanes && !info.kernels.empty(),
+                      "index info");
+                for (const auto& st : settings) {
+                    mars::search_settings search;
+                    search.k = golden::kK;
+                    search.n_probe = st.n_probe;
+                    search.k_doc = st.k_doc;
+                    search.c_shortlist = st.c_shortlist;
+                    const auto results = index.search(queries.data(), golden::kQueries, search);
+                    check(results.num_queries == size_t(golden::kQueries) &&
+                              results.k == size_t(golden::kK) &&
+                              results.ids.size() == results.scores.size(),
+                          "result shape");
+                    for (int q = 0; q < golden::kQueries; ++q) {
+                        std::string line;
+                        for (int i = 0; i < golden::kK; ++i) {
+                            const size_t at = size_t(q) * golden::kK + size_t(i);
+                            if (results.ids[at] < 0)
+                                break;
+                            line += (line.empty() ? "" : ",") + std::to_string(results.ids[at]);
+                            check(i == 0 || results.scores[at] <= results.scores[at - 1],
+                                  "scores best first");
+                        }
+                        char key[64];
+                        std::snprintf(key, sizeof key, "%s/q%02d", st.name, q);
+                        check(want.at(key) == line,
+                              where.str() + " lanes " + std::to_string(lanes) + " " + key +
+                                  ": want " + want.at(key) + ", got " + line);
+                        ++compared;
+                    }
+                }
+            }
+
+        // Errors.
+        const auto index = mars::index::open(path, {.threads = 2});
+        expect_error<mars::invalid_argument_error>(
+            [&] { index.search(queries.data(), 1, {.target_recall = 0.95}); },
+            "a recall target without tuning");
+        expect_error<mars::invalid_argument_error>(
+            [&] { index.search(queries.data(), 1, {.k = 0}); }, "k = 0");
+        expect_error<mars::invalid_argument_error>(
+            [&] { index.search(queries.data(), 1, {.c_shortlist = 1.5}); }, "c_shortlist 1.5");
+        expect_error<mars::invalid_argument_error>([&] { mars::placement::parse("ram,disk,ssd"); },
+                                                   "a bad placement");
+        expect_error<mars::invalid_argument_error>(
+            [&] { mars::index::open(path, {.threads = 2, .lanes = 3}); },
+            "more lanes than threads");
+        expect_error<mars::error>([&] { mars::index::open((dir / "missing").string()); },
+                                  "a missing index");
+        check(mars::placement::parse("ram,ram,ssd") == mars::placement::hybrid() &&
+                  mars::placement::all_ssd().str() == "ssd,ssd,ssd",
+              "placement strings");
+        const auto empty = index.search(nullptr, 0);
+        check(empty.num_queries == 0 && empty.ids.empty(), "an empty batch");
+
+        // Memory.
+        const auto memory = mars::estimate_memory(path);
+        const auto dram = memory.resident(mars::placement::all_dram());
+        const auto hybrid = memory.resident(mars::placement::hybrid());
+        const auto ssd = memory.resident(mars::placement::all_ssd());
+        check(memory.ivf && memory.flat && memory.residual && memory.always, "memory parts");
+        check(dram > hybrid && hybrid > ssd && ssd == memory.always, "memory by placement");
+
+        fs::remove_all(dir);
+        std::printf(
+            "PASS api: %zu queries x settings x placements x lanes equal golden/ids.tsv; "
+            "errors, info and memory (%s, all DRAM %.1f MiB, hybrid %.1f, all SSD %.1f)\n",
+            compared,
+            mars::version(),
+            double(dram) / 1048576,
+            double(hybrid) / 1048576,
+            double(ssd) / 1048576);
+        return 0;
+    } catch (const std::exception& e) {
+        fs::remove_all(dir);
+        std::fprintf(stderr, "FAIL api: %s\n", e.what());
+        return 1;
+    }
+}

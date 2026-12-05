@@ -24,6 +24,13 @@ function(mars_module target)
  # One include root for all project code ("core/...", "io/...", "search/...",
  # including core/rabitq).
  target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+ # The public headers (include/mars/): the library implements them, and core/log.hpp uses
+ # mars/log.hpp.
+ target_include_directories(${target} PUBLIC ${PROJECT_SOURCE_DIR}/include)
+ # The modules end up in libmars (a shared library) as well as in the programs: position-
+ # independent, and hidden unless marked MARS_API (include/mars/version.hpp).
+ set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON
+                       CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
  target_compile_options(${target} PUBLIC -march=native)
  # 64-byte function alignment keeps the hot loops' placement, and so their timing, stable when
  # other code is linked in or out.
@@ -34,7 +41,8 @@ endfunction()
 # headers are a system include directory, so their warnings stay out of the project's.
 add_library(mars_fmt_lib STATIC third_party/fmt/src/format.cc)
 target_include_directories(mars_fmt_lib SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fmt/include)
-set_target_properties(mars_fmt_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
+set_target_properties(mars_fmt_lib PROPERTIES POSITION_INDEPENDENT_CODE ON
+                      CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
 
 add_library(mars_core_lib STATIC
  core/doc_format.cpp
@@ -97,7 +105,8 @@ else()
  target_include_directories(mars_uring_lib PRIVATE ${URING_DIR}/src)
  target_compile_definitions(mars_uring_lib PRIVATE _GNU_SOURCE)
  target_compile_options(mars_uring_lib PRIVATE -include ${URING_DIR}/config-host.h -O3 -w)
- set_target_properties(mars_uring_lib PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON)
+ set_target_properties(mars_uring_lib PROPERTIES C_STANDARD 11 C_EXTENSIONS ON POSITION_INDEPENDENT_CODE ON
+                       C_VISIBILITY_PRESET hidden)
 endif()
 target_link_libraries(mars_io_lib PUBLIC mars_uring_lib)
 
@@ -161,6 +170,7 @@ add_library(mars_search_lib STATIC
  search/one_bit_index.cpp
  search/rotation.cpp
  search/searcher.cpp
+ search/tuning.cpp
  search/schedule/schedule.cpp
  search/stages/query_prep/query_prep.cpp
  search/stages/routing/route.cpp
@@ -207,6 +217,33 @@ target_link_libraries(mars_construction_lib PUBLIC mars_search_lib)
 add_library(mars_native_lib INTERFACE)
 target_link_libraries(mars_native_lib INTERFACE mars_construction_lib)
 
+# libmars: the public C++ API (include/mars/, implemented in api/) over every module. The modules
+# are linked privately, so a program using libmars needs neither their headers nor -march=native;
+# only MARS_API symbols are exported.
+add_library(mars SHARED api/build.cpp api/cpu.cpp api/index.cpp api/version.cpp)
+add_library(mars::mars ALIAS mars)
+target_include_directories(mars PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+                                       $<INSTALL_INTERFACE:include>)
+target_include_directories(mars PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mars PRIVATE mars_construction_lib)
+target_compile_options(mars PRIVATE -falign-functions=64)
+set_target_properties(mars PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
+                      VERSION 0.1 SOVERSION 0 LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+# The CPU check runs before anything needs AVX-512, so it is compiled for any x86-64 CPU.
+set_source_files_properties(api/cpu.cpp PROPERTIES COMPILE_OPTIONS "-march=x86-64")
+
+include(GNUInstallDirs)
+include(CMakePackageConfigHelpers)
+install(TARGETS mars EXPORT marsTargets LIBRARY DESTINATION ${CMAKE_INSTALL_LIBDIR})
+install(DIRECTORY ${PROJECT_SOURCE_DIR}/include/mars DESTINATION ${CMAKE_INSTALL_INCLUDEDIR})
+install(EXPORT marsTargets NAMESPACE mars:: DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mars)
+file(WRITE ${CMAKE_BINARY_DIR}/marsConfig.cmake
+     "include(\"\${CMAKE_CURRENT_LIST_DIR}/marsTargets.cmake\")\n")
+write_basic_package_version_file(${CMAKE_BINARY_DIR}/marsConfigVersion.cmake VERSION 0.1
+                                 COMPATIBILITY SameMinorVersion)
+install(FILES ${CMAKE_BINARY_DIR}/marsConfig.cmake ${CMAKE_BINARY_DIR}/marsConfigVersion.cmake
+        DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mars)
+
 option(MARS_CPU_TESTS "Build CPU correctness tests" ON)
 if(MARS_CPU_TESTS)
  # Module dependency rules (the layers above).
@@ -235,16 +272,20 @@ if(MARS_CPU_TESTS)
  add_test(NAME stage2_batch COMMAND stage2_batch_test)
 endif()
 
-add_executable(mars_search apps/mars_search.cpp apps/search_options.cpp apps/engine.cpp apps/tuning.cpp)
+add_executable(mars_search apps/mars_search.cpp apps/search_options.cpp apps/engine.cpp)
 target_link_libraries(mars_search PRIVATE mars_native_lib)
 set_target_properties(mars_search PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_executable(mars_tune apps/mars_tune.cpp apps/search_options.cpp apps/engine.cpp apps/tuning.cpp
+add_executable(mars_tune apps/mars_tune.cpp apps/search_options.cpp apps/engine.cpp
  apps/calibration.cpp)
 target_link_libraries(mars_tune PRIVATE mars_native_lib)
 set_target_properties(mars_tune PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+# mars_build uses the public API only: it links libmars (found next to it, $ORIGIN) and {fmt}
+# for its printing.
 add_executable(mars_build apps/mars_build.cpp)
-target_link_libraries(mars_build PRIVATE mars_native_lib)
-set_target_properties(mars_build PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_include_directories(mars_build PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mars_build PRIVATE mars::mars mars_fmt_lib)
+set_target_properties(mars_build PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+                      BUILD_RPATH "$ORIGIN")
 add_executable(mars_bundle apps/mars_bundle.cpp)
 target_link_libraries(mars_bundle PRIVATE mars_native_lib)
 set_target_properties(mars_bundle PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -330,6 +371,11 @@ if(MARS_CPU_TESTS)
  add_executable(golden_test tests/golden_test.cpp)
  target_link_libraries(golden_test PRIVATE mars_native_lib)
  add_test(NAME golden COMMAND golden_test ${PROJECT_SOURCE_DIR}/cpp/tests/golden)
+ # The public API on the golden corpus, through libmars only.
+ add_executable(api_test tests/api_test.cpp)
+ target_link_libraries(api_test PRIVATE mars::mars)
+ add_test(NAME api COMMAND api_test ${PROJECT_SOURCE_DIR}/cpp/tests/golden)
+ set_tests_properties(api PROPERTIES TIMEOUT 300)
  add_executable(bundle_test tests/bundle_test.cpp)
  target_link_libraries(bundle_test PRIVATE mars_native_lib)
  add_test(NAME bundle COMMAND bundle_test)

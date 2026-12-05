@@ -176,7 +176,8 @@ std::vector<size_t> searcher::search(const exec::team& team,
                                      const float* query,
                                      size_t tokens,
                                      const query_settings& settings,
-                                     trace::query_trace* trace) const {
-    return search::search_query(team, *context_, query, tokens, settings, trace);
+                                     trace::query_trace* trace,
+                                     std::vector<float>* scores) const {
+    return search::search_query(team, *context_, query, tokens, settings, trace, scores);
 }
 }  // namespace mars::search
