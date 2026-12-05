@@ -8,8 +8,8 @@ notes](design.md) records the measurements behind the defaults.
 
 The engine is C++20. Each top-level directory under `cpp/` is a module built as one static library, and a module may
 include only the modules below it. `tools/check_layering.py` enforces the rule on every `#include`, and the CMake
-targets link the same way, so a program links only the top module it uses. Each module's `README.md` (`cpp/<module>/README.md`)
-says what the module does and which modules it may depend on.
+targets link the same way, so a program links only the top module it uses. [modules.md](modules.md) says what each
+module holds and which modules it may depend on; the code folders hold no documentation.
 
 ```
 core, exec, config, trace  <-  kernels, io  <-  storage  <-  search  <-  construction  <-  api  <-  apps

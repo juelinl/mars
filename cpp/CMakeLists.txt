@@ -37,7 +37,7 @@ function(mars_module target)
  target_compile_options(${target} PRIVATE -falign-functions=64)
 endfunction()
 
-# Vendored {fmt} 12.2.0 (third_party/fmt/README.md): printed lines, JSON rows and messages. Its
+# Vendored {fmt} 12.2.0 (.agents/third-party.md): printed lines, JSON rows and messages. Its
 # headers are a system include directory, so their warnings stay out of the project's.
 add_library(mars_fmt_lib STATIC third_party/fmt/src/format.cc)
 target_include_directories(mars_fmt_lib SYSTEM PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/third_party/fmt/include)
@@ -95,7 +95,7 @@ if(MARS_SYSTEM_URING)
  target_include_directories(mars_uring_lib INTERFACE ${URING_INCLUDE_DIR})
  target_link_libraries(mars_uring_lib INTERFACE ${URING_LIBRARY})
 else()
- # Vendored liburing 2.15 (third_party/README.md).
+ # Vendored liburing 2.15 (.agents/third-party.md).
  enable_language(C)
  set(URING_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/liburing)
  add_library(mars_uring_lib STATIC

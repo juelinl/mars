@@ -13,7 +13,7 @@ and tests may include core/print.hpp: the library prints nothing and logs
 through core/log.hpp. The public headers (include/mars/) include only each
 other and the standard library, and the examples (examples/) include only
 <mars/...> and the standard library.
-See .agents/architecture.md and cpp/<module>/README.md.
+See .agents/architecture.md and .agents/modules.md.
 """
 from __future__ import annotations
 

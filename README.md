@@ -22,6 +22,6 @@ the [command reference](docs/reference.md) and the [FAQ](docs/faq.md).
 
 ## License
 
-MIT ([`LICENSE`](LICENSE)). Third-party code keeps its own license: [`cpp/third_party/`](cpp/third_party/README.md)
-(liburing MIT or LGPL-2.1, {fmt} MIT) and the RaBitQ kernels in [`cpp/core/rabitq/`](cpp/core/rabitq/NOTICE.md)
-(Apache-2.0, FFHT MIT).
+MIT ([`LICENSE`](LICENSE)). Third-party code keeps its own license ([details](.agents/third-party.md)): liburing
+(MIT or LGPL-2.1) and {fmt} (MIT) in `cpp/third_party/`, and the RaBitQ kernels in `cpp/core/rabitq/` (Apache-2.0, FFHT
+MIT; [`NOTICE.md`](cpp/core/rabitq/NOTICE.md) lists MARS's changes).

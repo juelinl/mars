@@ -42,3 +42,12 @@ It prints one JSON line per query (its ids and timings) and a summary line per r
 
 - `mars_bundle info INDEX` prints an index's shape and files; `mars_bundle verify INDEX` checks every file's checksum.
 - `python3 tools/summarize.py GT OUT` reports throughput, latency and recall for a `mars_search` output.
+
+## Examples
+
+[`examples/`](../examples/) holds programs that use MARS only through its C++ library (`include/mars/`), as your own
+code would; `./build.sh` builds them next to the tools.
+
+- `example_search INDEX QUERIES [TARGET]` ([`examples/search.cpp`](../examples/search.cpp)) opens an index in the
+  hybrid placement, searches a query file at a recall target or at the default knobs, and prints each query's best
+  documents with their scores.
