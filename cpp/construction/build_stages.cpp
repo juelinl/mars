@@ -12,7 +12,7 @@
 #include "construction/placement_order.hpp"
 #include "core/io.hpp"
 #include "core/json.hpp"
-#include "core/print.hpp"
+#include "core/log.hpp"
 #include "core/quantization.hpp"
 #include "core/rabitq/rotator.hpp"
 #include "search/stages/doc_filter/flat_store.hpp"
@@ -76,7 +76,7 @@ void stage_records::add(const std::string& name, double seconds, const std::stri
         "rss"_a = rss,
         "peak"_a = hwm,
         "report"_a = report.empty() ? std::string() : ", \"report\": " + report));
-    print_stderr("[mars_build] {stage}: {seconds:g} s, rss {rss:g} GiB, peak {peak:g} GiB",
+    log_progress("[mars_build] {stage}: {seconds:g} s, rss {rss:g} GiB, peak {peak:g} GiB",
                  "stage"_a = name,
                  "seconds"_a = seconds,
                  "rss"_a = rss,

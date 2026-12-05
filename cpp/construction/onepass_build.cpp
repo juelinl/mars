@@ -24,7 +24,7 @@
 #include <stdexcept>
 #include "construction/build_output.hpp"
 #include "construction/build_stages.hpp"
-#include "core/print.hpp"
+#include "core/log.hpp"
 #include "storage/bundle.hpp"
 
 using namespace fmt::literals;
@@ -51,7 +51,7 @@ void build_onepass(build_config config,
     if (input.document_offsets.back() != input.num_tokens)
         throw std::invalid_argument("document lengths do not sum to the embedding count");
     const auto rot = make_rotator(input, config.rotation_seed);
-    print_stderr(
+    log_progress(
         "[mars_build] {tokens} tokens, {documents} documents, dim {dim} (padded {padded}), "
         "{threads} threads, {roots} shard roots",
         "tokens"_a = input.num_tokens,

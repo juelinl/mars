@@ -8,7 +8,9 @@ Modules are the top-level directories under cpp/. A file in module A may
 include "B/..." only if B is in ALLOWED[A]. Includes of files in the same
 directory and of vendored code (<Eigen/...>) are not checked. Only config,
 apps and tests may call current_settings / override_settings /
-reload_settings: library code gets typed settings from its owner.
+reload_settings: library code gets typed settings from its owner. Only apps
+and tests may include core/print.hpp: the library prints nothing and logs
+through core/log.hpp.
 See .agents/architecture.md and cpp/<module>/README.md.
 """
 from __future__ import annotations
@@ -42,6 +44,9 @@ INCLUDE = re.compile(r'^\s*#\s*include\s*"([^"]+)"', re.M)
 GLOBAL_SETTINGS = re.compile(r"\b(current_settings|override_settings|reload_settings)\s*\(")
 GLOBAL_SETTINGS_ALLOWED = {"config", "apps", "tests"}
 SOURCES = ("*.cpp", "*.hpp", "*.h")
+# Printing: only the programs and tests print; the library logs (core/log.hpp).
+PRINT_HEADER = "core/print.hpp"
+PRINT_ALLOWED = {"apps", "tests"}
 
 
 def module_of_parts(parts) -> str | None:
@@ -87,6 +92,13 @@ def main(argv=None) -> int:
                 code = line.split("//", 1)[0]
                 if GLOBAL_SETTINGS.search(code):
                     violations.append(f"{path.relative_to(ROOT)}:{line_no}: {src} reads the process-wide settings")
+    for pattern in SOURCES:
+        for path in CPP.rglob(pattern):
+            src = module_of(path)
+            if src is None or src in PRINT_ALLOWED or path.relative_to(CPP).as_posix() == PRINT_HEADER:
+                continue
+            if PRINT_HEADER in INCLUDE.findall(path.read_text(errors="replace")):
+                violations.append(f"{path.relative_to(ROOT)}: {src} includes {PRINT_HEADER} (log through core/log.hpp)")
     if args.list:
         for (src, dst), n in sorted(graph.items()):
             flag = "" if dst in ALLOWED[src] else "   <-- not allowed"

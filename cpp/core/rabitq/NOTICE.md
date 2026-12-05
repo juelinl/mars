@@ -29,6 +29,8 @@ index identities depend on unless noted:
   `ip_bin_bin`/`ip_byte_bin` estimators, `popcount` and the ex-code unpack functions; in `tools.hpp` the
   random, log2, power-of-two, thread-count and averaging helpers. The rotator holds its transform as a
   function pointer instead of a `std::function`.
+- Errors throw `std::runtime_error` instead of printing to `std::cerr` and calling `exit` (no format
+  effect): MARS is a library and must not end its caller's process.
 - `data_layout.hpp`: 1-bit record size rounded up to 8 bytes.
 - `space.hpp`: bit packing (LSB-first) and distance kernels used by Mars.
 - `fht_avx.*`: declarations in the header, one implementation file; only the float transforms of 2^6 to 2^11

@@ -39,6 +39,7 @@ set_target_properties(mars_fmt_lib PROPERTIES POSITION_INDEPENDENT_CODE ON)
 add_library(mars_core_lib STATIC
  core/doc_format.cpp
  core/io.cpp
+ core/log.cpp
  core/quantization.cpp
  core/query.cpp
  core/rabitq/fht_avx.cpp)

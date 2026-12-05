@@ -4,7 +4,7 @@
 #include "search/stages/ivf_scan/direct_leaf_scan.hpp"
 #include <fmt/format.h>
 #include <cstdlib>
-#include "core/print.hpp"
+#include "core/log.hpp"
 #include "search/ivf_store.hpp"
 #include "search/stages/ivf_scan/leaf_owned_scan.hpp"
 #include "search/stages/ivf_scan/scan_profile.hpp"
@@ -51,7 +51,7 @@ void rank_direct_leaf_routes(const exec::team& team,
     profile.stage1_blocked_ms = leaf_metrics.inline_blocked_ms;
     profile.stage1_scratch_bytes = leaf_metrics.partial_bytes;
     if (trace) {
-        print_stderr(
+        log_progress(
             R"(LEAF_DIAGNOSTIC {{"leaves":{leaves},"partial_capacity_bytes":{partial_bytes},)"
             R"("partition_reads":{reads},"partition_read_bytes":{read_bytes},)"
             R"("materialize_work_ms":{materialize_work_ms:g},"score_work_ms":{score_work_ms:g},)"

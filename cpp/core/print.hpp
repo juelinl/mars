@@ -14,6 +14,7 @@
 #include <iterator>
 #include <string_view>
 #include <utility>
+#include "core/log.hpp"
 
 namespace mars {
 namespace detail {
@@ -49,5 +50,14 @@ void print_stderr(fmt::format_string<T...> text, T&&... args) {
     fmt::format_to(std::back_inserter(line), text, std::forward<T>(args)...);
     line.push_back('\n');
     detail::write_line(stderr, line);
+}
+
+// The programs' log sink (core/log.hpp): info lines on stdout, progress and warning lines on
+// stderr. Each program's main sets it: set_log_sink(print_log).
+inline void print_log(log_level level, std::string_view text) {
+    fmt::memory_buffer line;
+    line.append(text);
+    line.push_back('\n');
+    detail::write_line(level == log_level::kInfo ? stdout : stderr, line);
 }
 }  // namespace mars

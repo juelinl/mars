@@ -9,7 +9,7 @@
 #include <iterator>
 #include <memory>
 #include <stdexcept>
-#include "core/print.hpp"
+#include "core/log.hpp"
 
 using namespace fmt::literals;
 
@@ -199,7 +199,7 @@ std::string holdout_report(const hkm_model& model,
                            "ratio"_a = true_mse / exact32_true);
         }
         json += "}";
-        print_stderr("{line}", "line"_a = line);
+        log_progress("{line}", "line"_a = line);
     }
     json += "]}";
     return json;
@@ -250,7 +250,7 @@ assignment assign_tokens(const raw_file& raw,
         total_mse += sample;
         mse_s += since(lap);
         if ((first / chunk) % 8 == 0)
-            print_stderr("assigned {rows} / {total}", "rows"_a = first + count, "total"_a = n);
+            log_progress("assigned {rows} / {total}", "rows"_a = first + count, "total"_a = n);
     });
     out.seconds = since(t);
     out.token_mse = total_mse / double(n);

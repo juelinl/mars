@@ -32,6 +32,7 @@ constexpr const char* kUsage =
 }
 
 int main(int argc, char** argv) try {
+    set_log_sink(print_log);
     std::vector<std::string> positional, roots;
     std::string config_file;
     size_t threads = 0;

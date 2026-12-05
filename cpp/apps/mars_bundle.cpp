@@ -14,6 +14,7 @@ using mars::storage::bundle;
 using namespace fmt::literals;
 
 int main(int argc, char** argv) {
+    mars::set_log_sink(mars::print_log);
     try {
         if (argc < 3)
             throw std::invalid_argument(

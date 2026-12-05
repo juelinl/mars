@@ -581,6 +581,7 @@ void run_sequential(const run_context& ctx) {
 }  // namespace mars::app
 
 int main(int argc, char** argv) {
+    mars::set_log_sink(mars::print_log);
     using namespace mars::app;
     try {
         search_options options;

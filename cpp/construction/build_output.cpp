@@ -9,7 +9,7 @@
 #include <stdexcept>
 #include "core/doc_format.hpp"
 #include "core/json.hpp"
-#include "core/print.hpp"
+#include "core/log.hpp"
 #include "search/stages/rerank/residual_store.hpp"
 #include "search/stages/routing/ivf_router_builder.hpp"
 
@@ -286,7 +286,7 @@ void bundle_output::publish(const corpus& input,
         "peak_rss_gib"_a = memory_gib().second);
     bundle_.publish({input.dim, input.padded_dim, input.num_tokens, input.documents(), leaves},
                     build);
-    print_stderr(
+    log_progress(
         "[mars_build] bundle {bundle} in {seconds:g} s (manifest {manifest:g} s), "
         "peak {peak:g} GiB",
         "bundle"_a = place_.out.string(),

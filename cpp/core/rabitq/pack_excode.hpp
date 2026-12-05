@@ -2,6 +2,7 @@
 // see LICENSE in this directory). Modified by the MARS authors: NOTICE.md lists the changes.
 
 #pragma once
+#include <stdexcept>
 
 #include <immintrin.h>
 #include <omp.h>
@@ -10,7 +11,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <iostream>
 
 namespace mars::rabitq::quant::rabitq_impl::ex_bits {
 inline void packing_1bit_excode(const uint8_t* o_raw, uint8_t* o_compact, size_t dim) {
@@ -25,8 +25,7 @@ inline void packing_1bit_excode(const uint8_t* o_raw, uint8_t* o_compact, size_t
         o_compact += 2;
     }
 #else
-    std::cerr << "Current only support AVX512F only for packing excode\n" << std::flush;
-    exit(1);
+    throw std::runtime_error("Current only support AVX512F only for packing excode");
 #endif
 }
 
@@ -49,8 +48,7 @@ inline void packing_2bit_excode(const uint8_t* o_raw, uint8_t* o_compact, size_t
         o_compact += 4;
     }
 #else
-    std::cerr << "Current only support AVX512F only for packing excode\n" << std::flush;
-    exit(1);
+    throw std::runtime_error("Current only support AVX512F only for packing excode");
 #endif
 }
 
@@ -92,8 +90,7 @@ inline void packing_3bit_excode(const uint8_t* o_raw, uint8_t* o_compact, size_t
         o_compact += 8;
     }
 #else
-    std::cerr << "Current only support AVX512F only for packing excode\n" << std::flush;
-    exit(1);
+    throw std::runtime_error("Current only support AVX512F only for packing excode");
 #endif
 }
 
@@ -117,8 +114,7 @@ inline void packing_4bit_excode(const uint8_t* o_raw, uint8_t* o_compact, size_t
         o_compact += 8;
     }
 #else
-    std::cerr << "Current only support AVX512F only for packing excode\n" << std::flush;
-    exit(1);
+    throw std::runtime_error("Current only support AVX512F only for packing excode");
 #endif
 }
 
@@ -159,8 +155,7 @@ inline void packing_5bit_excode(const uint8_t* o_raw, uint8_t* o_compact, size_t
         o_compact += 8;
     }
 #else
-    std::cerr << "Current only support AVX512F only for packing excode\n" << std::flush;
-    exit(1);
+    throw std::runtime_error("Current only support AVX512F only for packing excode");
 #endif
 }
 
@@ -192,8 +187,7 @@ inline void packing_6bit_excode(const uint8_t* o_raw, uint8_t* o_compact, size_t
         o_compact += 4;
     }
 #else
-    std::cerr << "Current only support AVX512F only for packing excode\n" << std::flush;
-    exit(1);
+    throw std::runtime_error("Current only support AVX512F only for packing excode");
 #endif
 }
 
@@ -234,8 +228,7 @@ inline void packing_7bit_excode(const uint8_t* o_raw, uint8_t* o_compact, size_t
         o_raw += 64;
     }
 #else
-    std::cerr << "Current only support AVX512F only for packing excode\n" << std::flush;
-    exit(1);
+    throw std::runtime_error("Current only support AVX512F only for packing excode");
 #endif
 }
 
@@ -273,8 +266,7 @@ inline void packing_rabitqplus_code(const uint8_t* o_raw, uint8_t* o_compact, si
     } else if (ex_bits == 8) {
         packing_8bit_excode(o_raw, o_compact, dim);
     } else {
-        std::cerr << "Bad value for ex_bits in packing_rabitqplus_code()\b";
-        exit(1);
+        throw std::runtime_error("Bad value for ex_bits in packing_rabitqplus_code()");
     }
 }
 }  // namespace mars::rabitq::quant::rabitq_impl::ex_bits

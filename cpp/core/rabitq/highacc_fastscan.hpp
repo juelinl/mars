@@ -31,7 +31,6 @@ inline void transfer_lut_hacc(const uint16_t* lut, size_t dim, uint8_t* hc_lut) 
         constexpr size_t kRegBits = 256;
 #else
         static_assert(false, "At least requried AVX2 for using fastscan\n");
-        exit(1);
 #endif
         constexpr size_t kLaneBits = 128;
         constexpr size_t kByteBits = 8;

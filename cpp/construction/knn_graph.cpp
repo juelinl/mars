@@ -20,7 +20,7 @@
 #include <vector>
 #include "construction/knn_kernels.hpp"
 #include "construction/mean_nndescent.hpp"
-#include "core/print.hpp"
+#include "core/log.hpp"
 #include "kernels/chamfer/corpus.hpp"
 
 using namespace fmt::literals;
@@ -173,7 +173,7 @@ struct knn_log {
                         "seconds"_a = seconds,
                         "rss"_a = rss,
                         "peak"_a = hwm));
-        print_stderr("{stage:<12} {seconds:8.1f} s  rss {rss:6.2f} GiB  peak {peak:6.2f} GiB",
+        log_progress("{stage:<12} {seconds:8.1f} s  rss {rss:6.2f} GiB  peak {peak:6.2f} GiB",
                      "stage"_a = name,
                      "seconds"_a = seconds,
                      "rss"_a = rss,
@@ -405,7 +405,7 @@ descent_result descend(const corpus& input,
                         "mean_sim"_a = mean_sim(),
                         "rss"_a = rss,
                         "peak"_a = hwm));
-        print_stderr(
+        log_progress(
             "iter {iter:2} {seconds:7.1f} s  {pairs:.3g} pairs ({rate:.2f} M/s)  "
             "{changed:.4f} changed  rss {rss:.2f} GiB",
             "iter"_a = it,

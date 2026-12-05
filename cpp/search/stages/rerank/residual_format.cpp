@@ -24,7 +24,6 @@
 #include <system_error>
 #include "core/block_hash.hpp"
 #include "core/ordered_sum.hpp"
-#include "core/print.hpp"
 #include "core/quantization.hpp"
 #include "core/rabitq/space.hpp"
 #include "io/striped_file.hpp"

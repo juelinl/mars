@@ -594,6 +594,7 @@ struct choice {
 }  // namespace mars::app
 
 int main(int argc, char** argv) {
+    mars::set_log_sink(mars::print_log);
     using namespace mars;
     using namespace mars::app;
     tune_options options;

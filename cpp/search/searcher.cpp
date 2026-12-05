@@ -6,7 +6,7 @@
 #include <chrono>
 #include <stdexcept>
 #include "core/io.hpp"
-#include "core/print.hpp"
+#include "core/log.hpp"
 #include "io/fetch.hpp"
 #include "io/load_steps.hpp"
 #include "io/striped_file.hpp"
@@ -80,10 +80,10 @@ searcher::searcher(const serving_inputs& inputs, const engine_config& config) : 
         // An explicit coarse kernel is checked against this CPU by name.
         native->set_coarse(search::ivf_coarse::named(
             config.router_coarse ? search::ivf_coarse::name(*config.router_coarse) : "auto"));
-        print_line(">>> Router int8 IVF: {bytes} bytes, kernel {kernel}, coarse {coarse}",
-                   "bytes"_a = native->bytes(),
-                   "kernel"_a = leaf::name(kernel),
-                   "coarse"_a = search::ivf_coarse::name(native->coarse()));
+        log_info(">>> Router int8 IVF: {bytes} bytes, kernel {kernel}, coarse {coarse}",
+                 "bytes"_a = native->bytes(),
+                 "kernel"_a = leaf::name(kernel),
+                 "coarse"_a = search::ivf_coarse::name(native->coarse()));
         router_ = std::make_unique<search::centroid_router>(
             shape_.num_leaves, shape_.padded_dim, std::move(native), config.router_probes);
     }
@@ -101,7 +101,7 @@ searcher::searcher(const serving_inputs& inputs, const engine_config& config) : 
     flat_->use_refine(kernels_.refine, kPrefetchAhead);
     if (config.flat == placement::kDram) {
         flat_->load_resident();
-        print_line(">>> Flat resident: {bytes} bytes", "bytes"_a = flat_->resident_bytes());
+        log_info(">>> Flat resident: {bytes} bytes", "bytes"_a = flat_->resident_bytes());
     }
     // The residual's two planes, where residual_backend says, and the 8-bit scorer of the records
     // rebuilt from them.
@@ -114,9 +114,9 @@ searcher::searcher(const serving_inputs& inputs, const engine_config& config) : 
         plane->use_fetch(fetch);
         if (config.residual == placement::kDram) {
             plane->load_resident();
-            print_line(">>> Residual {plane} plane resident: {bytes} bytes",
-                       "plane"_a = name,
-                       "bytes"_a = plane->resident_bytes());
+            log_info(">>> Residual {plane} plane resident: {bytes} bytes",
+                     "plane"_a = name,
+                     "bytes"_a = plane->resident_bytes());
         } else
             plane->enable_direct_reads();
         return plane;

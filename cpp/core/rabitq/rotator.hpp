@@ -10,7 +10,6 @@
 #include <cstring>
 #include <fstream>
 #include <functional>
-#include <iostream>
 #include <random>
 #include <stdexcept>
 
@@ -32,8 +31,7 @@ inline std::mt19937 make_seeded_generator(uint64_t seed) {
 // get padding requirement for different rotator
 inline size_t padding_requirement(size_t dim, RotatorType type) {
     if (type == RotatorType::FhtKacRotator) { return round_up_to_multiple(dim, 64); }
-    std::cerr << "Invalid rotator type in padding_requirement()\n" << std::flush;
-    exit(1);
+    throw std::runtime_error("Invalid rotator type in padding_requirement()");
 }
 
 
@@ -105,7 +103,7 @@ class FhtKacRotator : public Rotator<float> {
             case 9: this->fht_float_ = helper_float_9; break;
             case 10: this->fht_float_ = helper_float_10; break;
             case 11: this->fht_float_ = helper_float_11; break;
-            default: std::cerr << "dimension of vector is too big\n"; exit(1);
+            default: throw std::runtime_error("dimension of vector is too big");
         }
     }
 
@@ -221,14 +219,12 @@ Rotator<T>* choose_rotator(size_t dim, RotatorType type = RotatorType::FhtKacRot
     if (padded_dim == 0) { padded_dim = rotator_impl::padding_requirement(dim, type); }
 
     if (padded_dim != rotator_impl::padding_requirement(padded_dim, type)) {
-        std::cerr << "Invalid padded dim for the given rotator type\n" << std::flush;
-        exit(1);
+        throw std::runtime_error("Invalid padded dim for the given rotator type");
     }
 
     if (type == RotatorType::FhtKacRotator) {
         if (!std::is_same_v<T, float>) {
-            std::cerr << "FhtKacRotator is only for float type currently\n";
-            exit(1);
+            throw std::runtime_error("FhtKacRotator is only for float type currently");
         }
         return ::new rotator_impl::FhtKacRotator(dim, padded_dim);
     }
@@ -240,14 +236,12 @@ Rotator<T>* choose_rotator_with_seed(size_t dim, RotatorType type, size_t padded
     if (padded_dim == 0) { padded_dim = rotator_impl::padding_requirement(dim, type); }
 
     if (padded_dim != rotator_impl::padding_requirement(padded_dim, type)) {
-        std::cerr << "Invalid padded dim for the given rotator type\n" << std::flush;
-        exit(1);
+        throw std::runtime_error("Invalid padded dim for the given rotator type");
     }
 
     if (type == RotatorType::FhtKacRotator) {
         if (!std::is_same_v<T, float>) {
-            std::cerr << "FhtKacRotator is only for float type currently\n";
-            exit(1);
+            throw std::runtime_error("FhtKacRotator is only for float type currently");
         }
         return ::new rotator_impl::FhtKacRotator(dim, padded_dim, seed);
     }

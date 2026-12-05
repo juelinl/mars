@@ -4,7 +4,7 @@
 #include <fstream>
 #include <limits>
 #include <stdexcept>
-#include "core/print.hpp"
+#include "core/log.hpp"
 
 namespace mars {
 using namespace fmt::literals;
@@ -68,7 +68,7 @@ std::vector<float> load_query(size_t& tokens_per_query,
                  reinterpret_cast<char*>(queries.data()),
                  checked_product(queries.size(), sizeof(float), filename),
                  filename);
-    print_stderr(">>> Loaded {queries} queries, each with {tokens} embeddings of dimension {dim}",
+    log_progress(">>> Loaded {queries} queries, each with {tokens} embeddings of dimension {dim}",
                  "queries"_a = num_queries,
                  "tokens"_a = tokens_per_query,
                  "dim"_a = dim);
@@ -88,7 +88,7 @@ std::vector<int> load_doclens(std::string filename) {
                  reinterpret_cast<char*>(doclens.data()),
                  checked_product(doclens.size(), sizeof(int), filename),
                  filename);
-    print_stderr(">>> Loaded {documents} document lengths", "documents"_a = doclens.size());
+    log_progress(">>> Loaded {documents} document lengths", "documents"_a = doclens.size());
     return doclens;
 }
 
