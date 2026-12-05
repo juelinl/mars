@@ -79,6 +79,38 @@ struct search_results {
     double wall_ms = 0;         // the batch's wall time
 };
 
+// How index::tune searches for the fastest settings.
+struct tune_options {
+    size_t k = 100;  // Recall@k and results per query
+    // The recall targets to find settings for.
+    std::vector<double> targets = {0.90, 0.91, 0.92, 0.93, 0.94, 0.95, 0.96, 0.97, 0.98, 0.99};
+    // A setting qualifies for target T when its recall on the training queries is at least
+    // T + min(margin, (1 - T) / 10).
+    double margin = 0.005;
+    // Two close finalists are measured this many more times, interleaved; the median decides.
+    size_t repeats = 3;
+    // The shortlist's error scale: 0 uses the index's fitted gamma, or fits it when there is none
+    // (on up to 500 of the training queries); > 0 uses this value.
+    double gamma = 0;
+    bool refit_gamma = false;  // fit gamma even when the index has one
+    bool write = true;         // store the settings in the index's tuning.json
+};
+
+// The fastest setting found for one recall target.
+struct tuned_setting {
+    double target = 0, required = 0;  // required: the training recall the target asked for
+    bool reachable = false;
+    size_t n_probe = 0, k_doc = 0;
+    double c_shortlist = 0;
+    double recall = 0, qps = 0;  // measured on the training queries
+};
+
+struct tuning_result {
+    double gamma = 0;  // the gamma the settings were tuned with
+    bool gamma_fitted = false;
+    std::vector<tuned_setting> settings;  // one per target, in order
+};
+
 // What an index holds and how it was opened.
 struct index_info {
     std::string path, id;  // the index directory and the index's identity
@@ -105,6 +137,17 @@ public:
     search_results search(const float* queries,
                           size_t num_queries,
                           const search_settings& settings = {}) const;
+
+    // Finds the fastest setting for each recall target in this placement and at this thread and
+    // lane count, on training queries: num_queries queries (as search() takes them) and their
+    // exact top documents, ground_truth[q * ground_truth_k + i] best first, ground_truth_k >= k.
+    // Afterwards search() takes these targets. Takes minutes: it runs many passes over the
+    // queries. Use a few hundred to a few thousand queries drawn at random from those you serve.
+    tuning_result tune(const float* queries,
+                       size_t num_queries,
+                       const int64_t* ground_truth,
+                       size_t ground_truth_k,
+                       const tune_options& options = {});
 
     const index_info& info() const;
 

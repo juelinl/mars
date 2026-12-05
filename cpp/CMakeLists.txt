@@ -220,8 +220,9 @@ target_link_libraries(mars_native_lib INTERFACE mars_construction_lib mars_api_l
 # libmars: the public C++ API (include/mars/, implemented in api/) over every module. The modules
 # are linked privately, so a program using libmars needs neither their headers nor -march=native;
 # only MARS_API symbols are exported.
-# The engine (api/engine.hpp), the load path libmars and the benchmark programs share.
-add_library(mars_api_lib STATIC api/engine.cpp)
+# The engine (api/engine.hpp), the load path libmars and the benchmark programs share, and the
+# tuner (api/tuner.hpp) both index::tune and mars_tune run.
+add_library(mars_api_lib STATIC api/calibration.cpp api/engine.cpp api/tuner.cpp)
 mars_module(mars_api_lib)
 target_link_libraries(mars_api_lib PUBLIC mars_construction_lib)
 add_library(mars SHARED api/build.cpp api/cpu.cpp api/index.cpp api/inspect.cpp api/version.cpp)
@@ -284,8 +285,7 @@ endif()
 add_executable(mars_search apps/mars_search.cpp apps/search_options.cpp apps/engine.cpp)
 target_link_libraries(mars_search PRIVATE mars_native_lib)
 set_target_properties(mars_search PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-add_executable(mars_tune apps/mars_tune.cpp apps/search_options.cpp apps/engine.cpp
- apps/calibration.cpp)
+add_executable(mars_tune apps/mars_tune.cpp apps/search_options.cpp apps/engine.cpp)
 target_link_libraries(mars_tune PRIVATE mars_native_lib)
 set_target_properties(mars_tune PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 # mars_build and mars_bundle use the public API only: it links libmars (found next to it, $ORIGIN) and {fmt}

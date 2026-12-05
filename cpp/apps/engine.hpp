@@ -18,6 +18,8 @@ public:
     engine(const engine&) = delete;
     engine& operator=(const engine&) = delete;
 
+    const api::engine& shared() const { return *engine_; }  // the library's opened index
+
     const search::searcher& searcher() const { return engine_->searcher(); }
 
     const exec::team& team() const { return engine_->team(); }  // one query at a time

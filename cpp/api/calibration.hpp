@@ -1,6 +1,6 @@
 #pragma once
 // Fitting gamma, the adaptive shortlist's error scale (search::adaptive_cut), on an index's own
-// queries. mars_tune runs the queries one at a time with query_settings::rerank_calibrate:
+// queries. The tuner (api/tuner.hpp) runs the queries one at a time with query_settings::rerank_calibrate:
 // every candidate is reranked exactly, and each query's trace keeps, for the first 2 x 300
 // candidates by one-bit score, the one-bit score R, the exact 8-bit score S and the variance V of
 // the one-bit estimate. The model: S = a R + (a per-query constant) + e, with e of standard deviation
@@ -14,7 +14,7 @@
 #include <vector>
 #include "trace/trace.hpp"
 
-namespace mars::app {
+namespace mars::api {
 struct gamma_fit {
     size_t queries = 0, fit_queries = 0,
            check_queries = 0;  // queries used; fitted on the first half
@@ -33,4 +33,4 @@ struct gamma_fit {
 gamma_fit fit_gamma(const std::vector<trace::rerank_calibration>& queries, size_t k);
 // One line: the fit and its check.
 std::string describe(const gamma_fit& fit);
-}  // namespace mars::app
+}  // namespace mars::api

@@ -16,7 +16,7 @@ core, exec, config, trace  <-  kernels, io  <-  storage  <-  search  <-  constru
 ```
 
 The public C++ API is `include/mars/` (`mars/mars.hpp` includes it all): `mars::build`, `mars::index` (open, search,
-info), `describe_index`, `verify_index`, `estimate_memory`, the exceptions and the log sink. `examples/` shows its use. The `api` module implements it, and the shared library
+info, tune), `describe_index`, `verify_index`, `estimate_memory`, the exceptions and the log sink. `examples/` shows its use. The `api` module implements it, and the shared library
 `libmars` is `api` over every module, exporting only the `MARS_API` symbols; programs that use it need neither the
 internal headers nor `-march=native`. The public headers include only each other and the standard library. The library
 prints nothing: modules log through `core/log.hpp`, which hands lines to the sink a program sets (the tools set
@@ -34,7 +34,7 @@ functions as `mars::error` and its subclasses (`api/guard.hpp`).
 | `storage` | the index bundle (manifest, file checks, hashes) and the IVF file |
 | `search` | the serving engine: the index in memory, the tiers, the six stages and the policies that run batches of queries |
 | `construction` | `mars_build`'s pipeline: raw-embedding reader, two-level k-means, kNN graph, placement orders, tier writers |
-| `api` | the public API's implementation (`include/mars/`), and `api::engine`: an opened index with its threads, the one load path behind `mars::index` and the benchmark programs |
+| `api` | the public API's implementation (`include/mars/`); `api::engine`, an opened index with its threads, the one load path behind `mars::index` and the benchmark programs; and the tuner and gamma fit (`index::tune`, `mars_tune`) |
 | `apps` | the four programs: `mars_build` and `mars_bundle` use only the public API; `mars_search` and `mars_tune` are the benchmark harness (traces, stage timings, open loop, kernel choice) on the internals, opening indexes through `api::engine` (`apps/engine` adds their load lines) |
 | `tests` | one test program per component, run by `ctest` |
 

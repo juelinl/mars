@@ -1,5 +1,5 @@
 // Fitting the adaptive shortlist's gamma (apps/calibration.hpp).
-#include "calibration.hpp"
+#include "api/calibration.hpp"
 #include <fmt/format.h>
 #include <algorithm>
 #include <cmath>
@@ -9,7 +9,7 @@
 
 using namespace fmt::literals;
 
-namespace mars::app {
+namespace mars::api {
 namespace {
 double mean(const std::vector<float>& values) {
     double total = 0;
@@ -130,4 +130,4 @@ std::string describe(const gamma_fit& fit) {
         "d1"_a = fit.kth_gap_quantiles[1],
         "d2"_a = fit.kth_gap_quantiles[2]);
 }
-}  // namespace mars::app
+}  // namespace mars::api

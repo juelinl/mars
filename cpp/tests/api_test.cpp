@@ -133,6 +133,85 @@ int main(int argc, char** argv) {
                 }
             }
 
+        // Tuning: exact ground truth by brute force, then tune the hybrid for two targets.
+        {
+            std::ifstream raw(dir / "raw.bin", std::ios::binary);
+            int32_t header[2] = {};
+            raw.read(reinterpret_cast<char*>(header), sizeof header);
+            std::vector<float> tokens(size_t(header[0]) * size_t(header[1]));
+            raw.read(reinterpret_cast<char*>(tokens.data()), std::streamsize(tokens.size() * 4));
+            std::ifstream lengths(dir / "doclens.bin", std::ios::binary);
+            int32_t num_docs = 0;
+            lengths.read(reinterpret_cast<char*>(&num_docs), 4);
+            std::vector<int32_t> doclens(static_cast<size_t>(num_docs));
+            lengths.read(reinterpret_cast<char*>(doclens.data()),
+                         std::streamsize(doclens.size() * 4));
+            const size_t gt_k = golden::kK;
+            std::vector<int64_t> truth(size_t(golden::kQueries) * gt_k);
+            for (int q = 0; q < golden::kQueries; ++q) {
+                std::vector<std::pair<float, int64_t>> scored;
+                size_t first = 0;
+                for (int32_t d = 0; d < num_docs; ++d) {
+                    float score = 0;
+                    for (int t = 0; t < golden::kQueryTokens; ++t) {
+                        const float* query =
+                            queries.data() +
+                            (size_t(q) * golden::kQueryTokens + size_t(t)) * golden::kDim;
+                        float best = -1e30f;
+                        for (int32_t j = 0; j < doclens[size_t(d)]; ++j) {
+                            const float* token = tokens.data() + (first + size_t(j)) * golden::kDim;
+                            float dot = 0;
+                            for (int i = 0; i < golden::kDim; ++i)
+                                dot += query[i] * token[i];
+                            best = std::max(best, dot);
+                        }
+                        score += best;
+                    }
+                    scored.emplace_back(-score, d);
+                    first += size_t(doclens[size_t(d)]);
+                }
+                std::partial_sort(scored.begin(), scored.begin() + long(gt_k), scored.end());
+                for (size_t i = 0; i < gt_k; ++i)
+                    truth[size_t(q) * gt_k + i] = scored[i].second;
+            }
+            auto tuned_index = mars::index::open(path, {.threads = 2});
+            mars::tune_options tune;
+            tune.k = golden::kK;
+            tune.targets = {0.9, 0.8};
+            tune.repeats = 1;
+            const auto tuned =
+                tuned_index.tune(queries.data(), golden::kQueries, truth.data(), gt_k, tune);
+            check(tuned.gamma_fitted && tuned.gamma > 0 && tuned.settings.size() == 2 &&
+                      tuned.settings[0].target == 0.8 && tuned.settings[1].target == 0.9,
+                  "tuning result");
+            check(fs::exists(fs::path(path) / "tuning.json"), "tuning.json written");
+            auto recall_at = [&](const mars::index& opened, double target) {
+                const auto found = opened.search(
+                    queries.data(), golden::kQueries, {.k = golden::kK, .target_recall = target});
+                size_t hits = 0;
+                for (int q = 0; q < golden::kQueries; ++q)
+                    for (size_t i = 0; i < gt_k; ++i)
+                        for (size_t j = 0; j < gt_k; ++j)
+                            hits += found.ids[size_t(q) * gt_k + i] == truth[size_t(q) * gt_k + j];
+                return double(hits) / double(golden::kQueries * gt_k);
+            };
+            for (const auto& setting : tuned.settings) {
+                check(setting.reachable && setting.recall >= setting.required,
+                      "a reachable target");
+                check(recall_at(tuned_index, setting.target) >= setting.target,
+                      "recall at the tuned target");
+            }
+            const auto reopened = mars::index::open(path, {.threads = 2});
+            check(recall_at(reopened, 0.9) >= 0.9, "a reopened index reads tuning.json");
+            expect_error<mars::invalid_argument_error>(
+                [&] {
+                    mars::index::open(path, {.placement = mars::placement::all_ssd(), .threads = 2})
+                        .search(queries.data(), 1, {.k = golden::kK, .target_recall = 0.9});
+                },
+                "a target tuned for another placement");
+            fs::remove(fs::path(path) / "tuning.json");
+        }
+
         // Errors.
         const auto index = mars::index::open(path, {.threads = 2});
         expect_error<mars::invalid_argument_error>(

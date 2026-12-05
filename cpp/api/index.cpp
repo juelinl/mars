@@ -1,11 +1,14 @@
 // mars::index (include/mars/index.hpp) over api::engine, the load path the tools share.
 #include "mars/index.hpp"
 #include <fmt/format.h>
+#include <algorithm>
 #include <limits>
+#include <map>
 #include <mutex>
 #include <numeric>
 #include "api/engine.hpp"
 #include "api/guard.hpp"
+#include "api/tuner.hpp"
 #include "config/settings.hpp"
 #include "kernels/registry.hpp"
 #include "mars/errors.hpp"
@@ -166,4 +169,76 @@ search_results index::search(const float* queries,
     });
 }
 
+tuning_result index::tune(const float* queries,
+                          size_t num_queries,
+                          const int64_t* ground_truth,
+                          size_t ground_truth_k,
+                          const tune_options& options) {
+    return api::guarded([&] {
+        const index_info& info = impl_->info;
+        if (!queries || !ground_truth || !num_queries)
+            throw invalid_argument_error("tuning needs queries and their ground truth");
+        if (!options.k || ground_truth_k < options.k)
+            throw invalid_argument_error("the ground truth needs at least k documents per query");
+        if (!(options.margin >= 0 && options.margin < 1))
+            throw invalid_argument_error("margin must be in [0, 1)");
+        if (!(options.gamma >= 0))
+            throw invalid_argument_error("gamma must be 0 (the index's) or positive");
+        std::vector<double> targets = options.targets;
+        std::sort(targets.begin(), targets.end());
+        targets.erase(std::unique(targets.begin(), targets.end()), targets.end());
+        if (targets.empty() || !(targets.front() > 0 && targets.back() <= 1))
+            throw invalid_argument_error("each recall target must be in (0, 1]");
+
+        std::vector<size_t> rows(num_queries);
+        std::iota(rows.begin(), rows.end(), size_t(0));
+        std::map<size_t, std::vector<size_t>> truth;
+        for (size_t q = 0; q < num_queries; ++q) {
+            auto& ids = truth[q];
+            for (size_t i = 0; i < ground_truth_k; ++i) {
+                const int64_t id = ground_truth[q * ground_truth_k + i];
+                if (id < 0)
+                    break;
+                ids.push_back(size_t(id));
+            }
+        }
+        api::tune_request request;
+        request.k = options.k;
+        request.targets = targets;
+        request.margin = options.margin;
+        request.repeats = options.repeats;
+        request.gamma = options.refit_gamma ? "fit"
+                        : options.gamma > 0 ? fmt::format("{}", options.gamma)
+                                            : "auto";
+        request.tiers = info.placement.str();
+
+        std::lock_guard<std::mutex> one_batch(impl_->batch);
+        auto outcome = api::tune(*impl_->engine,
+                                 info.path,
+                                 queries,
+                                 info.dim,
+                                 std::move(rows),
+                                 std::move(truth),
+                                 request);
+        search::put_entry(outcome.file,
+                          api::tuning_entry_of(outcome, request, info.threads, info.lanes, "auto"));
+        if (options.write)
+            search::write_tuning(outcome.path, outcome.file);
+        impl_->tuning = outcome.file;
+
+        tuning_result result;
+        result.gamma = outcome.gamma;
+        result.gamma_fitted = outcome.fitted;
+        for (const auto& target : outcome.targets)
+            result.settings.push_back({target.target,
+                                       target.required,
+                                       target.reachable,
+                                       target.nprobe,
+                                       target.k_doc,
+                                       target.c_shortlist,
+                                       target.recall,
+                                       target.qps});
+        return result;
+    });
+}
 }  // namespace mars
