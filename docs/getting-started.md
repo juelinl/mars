@@ -1,79 +1,118 @@
-# Getting started
+# Getting started with Python
+
+Build an index from token embeddings and run a first search. Once search works, use a separate
+set of queries to measure how closely MARS matches exact retrieval.
 
 ## Install
 
-MARS needs Linux, an x86-64 CPU with AVX-512 (Intel Skylake-SP or later, AMD Zen 4 or later), Python 3.9 or later,
-CMake 3.24 or later and a C++20 compiler with OpenMP. AMX (Intel Sapphire Rapids and later) gives the fastest kernels.
+| Requirement | Details |
+| --- | --- |
+| Platform | Linux on x86-64 with AVX-512 F, BW, DQ, VL, and CD. Intel Xeon Skylake-SP and AMD Zen 4 are examples. |
+| Build tools | Python 3.9 or later, CMake 3.24 or later, and a C++20 compiler with OpenMP. Tested compiler versions include GCC 12 and 13 and Clang 18 and 23 with LLVM's OpenMP runtime. |
+| SSD-backed search | A kernel that permits `io_uring` and a filesystem that supports direct I/O. Use local NVMe drives for SSD throughput. |
+
+MARS builds with `-march=native`. Install it on the machine that will run it or on a machine with
+the same CPU features. AMX and AVX-512 VNNI are optional and used when available.
+
+Run these commands from a MARS source checkout.
 
 ```bash
-pip install .            # from the MARS source folder
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install .
 ```
 
-The package is compiled for the CPU it is installed on, so install it on the machine (or the kind of machine) that will
-run it. It takes a few minutes.
+The distribution is named `mars-retrieval` and is imported as `mars`.
+[Build troubleshooting](faq.md#installation).
 
-## Your data
+## Prepare embeddings
 
-MARS works with embeddings; encode documents and queries with the same ColBERT-style model. It needs:
+Use the same late-interaction model and preprocessing for documents and queries. The default
+build expects 128-dimensional token embeddings, as used by ColBERTv2.
 
-- the documents' token embeddings, every document's tokens in document order, as one `.npy` array of shape
-  (tokens, dim) in float16 or float32, and each document's token count;
-- queries as an array of shape (n, 32, dim): every query has exactly 32 token embeddings (ColBERTv2's query length);
-- for tuning, a few hundred to a few thousand training queries and their exact top-k documents (below).
+| File | Shape and contents |
+| --- | --- |
+| `emb.npy` | `(total_tokens, 128)`. A C-order NumPy array of little-endian `float16` or `float32` embeddings. Store all tokens for document 0 first, followed by all tokens for document 1, and so on. |
+| `doclens.npy` | `(num_documents,)`. One positive integer token count per document. The counts must sum to `total_tokens`. |
+| `queries.npy` | `(num_queries, 32, 128)`. Exactly 32 token embeddings per query, with the same embedding dimension as the corpus. MARS converts queries to `float32`. |
 
-For example, with [PyLate](https://github.com/lightonai/pylate) and ColBERTv2:
+If your encoder gives you one array per document, concatenate the arrays in corpus order and save
+their row counts in the same order. Keep the mapping from each zero-based row in `doclens.npy` to
+your application's document ID.
 
-```python
-import numpy as np
-from pylate import models
+## Build and search
 
-model = models.ColBERT(model_name_or_path="colbert-ir/colbertv2.0")
-docs = [np.asarray(e, dtype=np.float16) for e in model.encode(texts, is_query=False)]
-np.save("emb.npy", np.concatenate(docs))
-document_lengths = [len(d) for d in docs]
-queries = np.stack([np.asarray(e, dtype=np.float32) for e in model.encode(questions, is_query=True)])
-assert queries.shape[1] == 32
-```
-
-## Build, tune, search
+This first search keeps the whole index in memory. Use a corpus that fits in your available DRAM.
 
 ```python
 import mars
+import numpy as np
 
-mars.build("emb.npy", document_lengths, "index")               # the paper's configuration
-index = mars.Index("index")                                    # the hybrid placement
-index.tune(train_queries, train_ground_truth)                  # once per placement; kept in the index
-scores, ids = index.search(queries, k=100, target_recall=0.95)
-print(mars.recall(ids, ground_truth))                          # if you have the exact top documents
+document_lengths = np.load("doclens.npy")
+queries = np.load("queries.npy").astype(np.float32, copy=False)
+
+mars.build("emb.npy", document_lengths, "index")
+index = mars.Index("index", placement="all_dram")
+
+k = 10
+scores, ids = index.search(queries[:1], k=k)
+print(ids[0], scores[0])
 ```
 
-- `build` has nothing to choose for a first index. On the paper's 48-core server it took 3 minutes for LoTTE (2.4
-  million documents) and just under two hours for MS MARCO v2 (7.9 billion tokens), at a peak DRAM of about a third of
-  the index size; `threads` and `shard_roots` (one folder per drive) are its main options.
-- `Index` opens the index with the filtering parts in DRAM and the residuals on SSD. [Concepts](concepts.md) explains
-  the placements; `mars.estimate_memory("index").resident("hybrid")` gives the DRAM each needs.
-- `tune` finds, for each recall target from 0.90 to 0.99, the fastest setting in this placement and stores it with the
-  index, so `search` can take `target_recall`. Tune with the placement, threads and lanes you will serve with.
-- `search` returns arrays of shape (n, k), best first: float32 MaxSim scores and int64 document ids (each document's
-  position in the input).
+On subsequent runs, open the existing index with `mars.Index`. Search returns two arrays of shape
+`(num_searched_queries, k)`, with the highest-scoring result first in each row.
 
-## Ground truth for tuning
+For a larger index, check `mars.estimate_memory("index").resident("all_dram")` before opening it.
+Choose an SSD-backed placement if the index exceeds your memory budget.
+[Index placement](concepts.md#index-placement) · [Memory estimates](python.md#module-functions).
 
-Tuning needs each training query's exact top k by MaxSim. On a small corpus NumPy computes it directly; on a large one
-compute it the same way in chunks of documents, or on a GPU:
+## Tune and measure recall
+
+Use representative queries to tune search, then measure recall on queries held back from tuning.
+Both sets need ground truth, which is the exact top `k` document IDs for each query by MaxSim.
+[How MaxSim works](concepts.md#multi-vector-retrieval-and-maxsim).
+
+### Compute exact results
+
+For a small corpus, compute exact results directly from the embeddings in `emb.npy`. For a large
+corpus, score blocks of whole documents and keep the best `k` across blocks.
 
 ```python
-def exact_top_k(queries, embeddings, document_lengths, k=100):
-    starts = np.concatenate([[0], np.cumsum(document_lengths)[:-1]])
-    scores = np.stack([np.maximum.reduceat(q @ embeddings.T, starts, axis=1).sum(axis=0) for q in queries])
-    return np.argsort(-scores, axis=1)[:, :k]
+def exact_top_k(queries, embeddings, lengths, k):
+    starts = np.r_[0, np.cumsum(lengths, dtype=np.int64)[:-1]]
+    ids = np.empty((len(queries), k), dtype=np.int64)
+
+    for i, query in enumerate(queries):
+        similarities = query @ embeddings.T
+        maxsim = np.maximum.reduceat(similarities, starts, axis=1).sum(axis=0)
+        ids[i] = np.argsort(-maxsim, kind="stable")[:k]
+
+    return ids
 ```
 
-Draw the training queries at random from the kind you will serve: query sets are often ordered by topic, so their first
-queries are a poor sample. Check recall on other queries than the ones you tuned on.
+### Tune and evaluate
 
-## Next
+Tune with the placement, worker thread count, and lane count you plan to search with. Continue
+in the same Python session with at least two queries and `k` documents to try the example. For
+workload tuning, use a few hundred to a few thousand representative training queries.
 
-- [Python API](python.md): every function and option.
-- [C++ library](cpp.md): the same API in C++.
-- [Command-line tools](command-line.md): build, tune and benchmark without writing code.
+```python
+embeddings = np.load("emb.npy").astype(np.float32, copy=False)
+ground_truth = exact_top_k(queries, embeddings, document_lengths, k)
+order = np.random.default_rng(7).permutation(len(queries))
+split = len(order) // 2
+train, held_out = order[:split], order[split:]
+
+target = 0.95
+tuned = index.tune(queries[train], ground_truth[train], k=k, targets=(target,))
+if tuned.settings[0].reachable:
+    _, ids = index.search(queries[held_out], k=k, target_recall=target)
+    print(f"Held-out Recall@{k}: {mars.recall(ids, ground_truth[held_out]):.3f}")
+else:
+    print(f"Target {target:.0%} was unreachable on the training queries.")
+```
+
+MARS saves the tuning results in `index/tuning.json` by placement and `k`. A reachable target
+means a setting met the recall requirement on the tuning queries. Use the held-out recall to
+check how well it performs on unseen queries. [Recall tuning](concepts.md#recall-and-search-settings) ·
+[Python tuning options](python.md#indextune).

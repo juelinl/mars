@@ -1,32 +1,53 @@
-# Concepts
+# Retrieval concepts
 
-**Multi-vector retrieval.** A ColBERT-style model encodes each document as one embedding per token. A document's
-score for a query is its MaxSim: for each query token, the largest inner product with any document token, summed over
-the query tokens. MARS returns each query's top k documents by MaxSim while reading a small part of the index;
-Recall@k is the fraction of the exact top k it returns.
+## Multi-vector retrieval and MaxSim
 
-**Three stages.** Each stage reads a more precise representation of the tokens than the one before:
+A late-interaction model represents each document and query with a sequence of token embeddings.
+For each query token, MaxSim takes its largest inner product with any token in the document.
+The sum of those maxima is the document's score. Exact retrieval computes this score for every
+document in the corpus.
 
-1. **Token-level filtering** scans the one-bit codes of the IVF leaves nearest each query token and keeps the best
-   K_doc documents.
-2. **Document-level filtering** scores those documents with their one-bit codes and keeps a shortlist.
-3. **Reranking** scores the shortlist with eight-bit codes and returns the top k.
+MARS approximates the exact ranking by filtering candidates with compact token codes and
+reranking a shortlist with higher-precision codes.
 
-**Three knobs.** n_probe (IVF leaves per query token), K_doc (candidates after the first stage) and C_shortlist (how
-confident the shortlist must be) trade speed for recall. You rarely set them yourself: tuning (`index.tune`, or
-`mars_tune`) picks the fastest values for each recall target, and a search at a target (`target_recall`, or
-`mars_search --target`) uses them.
+| Stage | What it does | Search setting |
+| --- | --- | --- |
+| Token-level filtering | Routes each query token to nearby inverted-file (IVF) partitions, called leaves. Scans their one-bit token codes and collects candidate documents. | `n_probe` selects the number of leaves per query token. `k_doc` caps the document candidates. |
+| Document-level filtering | Scores those candidates using their complete one-bit document codes and forms an adaptive shortlist. | `c_shortlist` sets the confidence threshold for keeping documents whose scores could reach the top `k`. |
+| Reranking | Rescores shortlisted documents with eight-bit codes and returns the top `k`. | `k` sets the result count. |
 
-**Placements.** Each part of the index can live in DRAM or on SSD. On the paper's corpora (Recall@100 0.95):
+## Index placement
 
-| Placement | `--tiers` | DRAM used | Throughput |
-|---|---|---|---|
-| all DRAM | `ram,ram,ram` | 44 to 111 GiB | highest |
-| hybrid (default) | `ram,ram,ssd` | 15 to 27 GiB | 73 to 87% of all DRAM |
-| all SSD | `ssd,ssd,ssd` | 1.2 to 1.9 GiB | 18 to 27% of all DRAM, on six drives |
+The IVF, flat one-bit document codes, and higher-precision residuals can each be served from DRAM
+or SSD. Choose a placement when opening an index. Routing metadata, the document table, and the
+rotation data remain in memory in every placement.
 
-Choose the placement that fits your memory, then tune for it: the fastest settings differ between placements.
+| Placement | Python name | CLI `--tiers` | Query-time reads |
+| --- | --- | --- | --- |
+| All DRAM | `all_dram` | `ram,ram,ram` | All three tiers are in memory. |
+| Hybrid (default) | `hybrid` | `ram,ram,ssd` | Both filtering tiers are in memory. Reranking reads residuals from SSD. |
+| All SSD | `all_ssd` | `ssd,ssd,ssd` | All three tiers are read from SSD as needed. |
 
-**Lanes.** An index opened with N lanes (`lanes=N` in Python, `--lanes N` on the command line) runs N queries of a
-batch at once, each on its share of the threads. Many one-thread lanes give the highest throughput; fewer lanes with
-more threads give lower latency per query.
+In the paper's LoTTE, HotpotQA, and MS MARCO passage experiments at Recall@100 of at least 0.95, peak DRAM
+was 44–111 GiB for all DRAM, 15–27 GiB for hybrid, and 1.2–1.9 GiB for all SSD. Hybrid achieved
+73–87% of all-DRAM throughput on those workloads. All SSD achieved 18–27% on six NVMe drives.
+[Paper, Table 4](https://arxiv.org/html/2612.04573v1) · [Placement notes](../.agents/concepts.md#tiers-and-placements).
+
+Use `mars.estimate_memory` to estimate the resident size of your own index. Allow additional
+memory for opening the index and running queries. [Python API](python.md#module-functions).
+
+## Recall and search settings
+
+Recall@k is the fraction of the exact top `k` documents returned among the first `k` results,
+averaged over queries. Tuning measures recall against exact MaxSim results on representative
+queries and selects the fastest tested setting that meets each target with a margin.
+
+MARS saves tuned settings by placement and `k`. Tune with the hardware, worker count, and lane
+count you will use for search. Compare measured recall on held-out queries with your target.
+[Tuning walkthrough](getting-started.md#tune-and-measure-recall) · [Tuner details](../.agents/tuning.md).
+
+## Worker threads and query lanes
+
+A lane processes one query at a time. A batch can run multiple queries concurrently by splitting
+the worker threads among lanes. More lanes generally favor batch throughput. Fewer lanes give
+each query more worker threads and can reduce single-query latency.

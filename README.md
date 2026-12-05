@@ -1,33 +1,64 @@
-# MARS: Multi-Vector Retrieval with Fine-Grained Filtering on CPUs and SSDs
+# MARS
 
-MARS is a fast multi-vector (ColBERT-style) retrieval engine for CPUs, with Python and C++ APIs. It can keep its index
-in DRAM, on SSD, or split between them; by default only the small filtering parts stay in memory, which needs a quarter
-to a third of the DRAM of a fully in-memory index.
+MARS is a CPU-based retrieval engine for ColBERT-style token embeddings. It can serve its index
+from memory, SSDs, or both. By default, MARS filters candidates in memory and reads
+higher-precision data from SSD to rerank them.
 
-**Requirements:** Linux, an x86-64 CPU with AVX-512 (Intel Skylake-SP or later, AMD Zen 4 or later), Python 3.9+,
-CMake 3.24+ and a C++20 compiler with OpenMP.
+[Read the paper](https://arxiv.org/html/2612.04573v1) · [Cite MARS](#citation)
 
 ## Quick start
 
+Install from the source checkout on a Linux x86-64 machine with AVX-512. The Python package
+requires Python 3.9+, CMake 3.24+, and a C++20 compiler with OpenMP.
+[Installation and hardware requirements](docs/getting-started.md#install).
+
 ```bash
-pip install .
+python -m pip install .
 ```
+
+Encode the corpus and queries with the same model. For a first search on a small corpus,
+keep the entire index in memory. [Prepare the input files](docs/getting-started.md#prepare-embeddings).
 
 ```python
 import mars
+import numpy as np
 
-mars.build("emb.npy", document_lengths, "index")             # token embeddings and each document's token count
-index = mars.Index("index")                                  # the hybrid placement
-index.tune(train_queries, train_ground_truth)                # fastest settings per recall target
-scores, ids = index.search(queries, k=100, target_recall=0.95)   # queries: (n, 32, dim)
+mars.build("emb.npy", np.load("doclens.npy"), "index")
+index = mars.Index("index", placement="all_dram")
+scores, ids = index.search(np.load("queries.npy"), k=10)
 ```
 
-See the [documentation](docs/README.md): [getting started](docs/getting-started.md), [concepts](docs/concepts.md),
-the [Python API](docs/python.md), the [C++ library](docs/cpp.md), the [command-line tools](docs/command-line.md) and
-the [FAQ](docs/faq.md).
+Results are ordered by score, highest first. Each document ID is its zero-based position in the
+input corpus.
+
+## Documentation
+
+| Guide | What it covers |
+| --- | --- |
+| [Getting started](docs/getting-started.md) | Prepare embeddings, build an index, and measure recall on held-out queries. |
+| [Concepts](docs/concepts.md) | MaxSim, the search pipeline, memory placement, and tuning. |
+| [Python API](docs/python.md) | Build, search, tune, and inspect indexes from Python. |
+| [C++ library](docs/cpp.md) | Install and link `libmars`, then search an index from C++. |
+| [Command-line tools](docs/command-line.md) | Build indexes, benchmark searches, and verify index files. |
+| [Troubleshooting](docs/faq.md) | Diagnose build, SSD, and recall issues. |
+
+## Citation
+
+If you use MARS in your research, please cite the paper. [arXiv:2612.04573](https://arxiv.org/abs/2612.04573v1).
+
+```bibtex
+@misc{liu2026mars,
+  title         = {{MARS}: Multi-Vector Retrieval with Fine-Grained Filtering on {CPUs} and {SSDs}},
+  author        = {Liu, Juelin and Chen, Yanqi and Qi, Qi and Meliou, Alexandra and Serafini, Marco},
+  year          = {2026},
+  eprint        = {2612.04573},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.DB},
+  doi           = {10.48550/arXiv.2612.04573}
+}
+```
 
 ## License
 
-MIT ([`LICENSE`](LICENSE)). Third-party code keeps its own license ([details](.agents/third-party.md)): liburing
-(MIT or LGPL-2.1) and {fmt} (MIT) in `cpp/third_party/`, and the RaBitQ kernels in `cpp/core/rabitq/` (Apache-2.0, FFHT
-MIT; [`NOTICE.md`](cpp/core/rabitq/NOTICE.md) lists MARS's changes).
+MARS is distributed under the MIT License. Vendored code retains its original licenses.
+[License](LICENSE) · [Third-party notices](.agents/third-party.md)

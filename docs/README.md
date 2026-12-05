@@ -1,11 +1,16 @@
 # MARS documentation
 
-1. [Getting started](getting-started.md): install, your data, build, tune and search from Python.
-2. [Concepts](concepts.md): what MARS computes, the three knobs, and where the index lives.
-3. [Python API](python.md): every function and option.
-4. [C++ library](cpp.md): installing `libmars` and using it from C++.
-5. [Command-line tools](command-line.md): `mars_build`, `mars_tune`, `mars_search` and `mars_bundle`.
-6. [FAQ](faq.md): common problems.
+Start with the [Python walkthrough](getting-started.md) to build an index and run a search.
 
-Contributors and agents: the details behind these pages (architecture, design decisions, file formats, every option)
-are in [`.agents/`](../.agents/README.md).
+| Task | Guide |
+| --- | --- |
+| Understand MaxSim, the search pipeline, or DRAM and SSD placement | [Concepts](concepts.md) |
+| Look up Python methods, arguments, and return values | [Python API](python.md) |
+| Install and link the native library | [C++ library](cpp.md) |
+| Prepare binary inputs, run a benchmark, or verify an index | [Command-line tools](command-line.md) |
+| Diagnose installation, SSD, or recall issues | [Troubleshooting](faq.md) |
+
+Contributors can find engine architecture, index formats, and test guidance in the
+[contributor notes](../.agents/README.md).
+
+[Read the paper](https://arxiv.org/html/2612.04573v1) · [Cite MARS](../README.md#citation)

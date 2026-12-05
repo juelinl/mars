@@ -1,26 +1,59 @@
-# FAQ
+# Troubleshooting
 
-**The build stops with "MARS needs ... AVX-512".** MARS compiles for the CPU it is built on and needs AVX-512 F, BW,
-DQ, VL and CD. Build and run on such a machine (Intel Skylake-SP or later, AMD Zen 4 or later).
+## Installation
 
-**`pip install .` fails while compiling.** The package builds MARS from source: it needs CMake 3.24 or later and a
-C++20 compiler with OpenMP (GCC 12 or later, or clang 18 or later with LLVM's OpenMP runtime, `libomp-dev` on Ubuntu),
-on Linux with an AVX-512 CPU. The error above the pip summary says which step failed.
+### CMake reports missing AVX-512 features
 
-**`import mars` fails with "Illegal instruction", or `mars.Index` raises `UnsupportedError`.** MARS was compiled on a
-machine with other CPU features (it uses `-march=native`), or this CPU lacks AVX-512. Reinstall it on this machine.
+Use a Linux x86-64 build host with AVX-512 F, BW, DQ, VL, and CD. On Linux, run
+`grep -o 'avx512[a-z]*' /proc/cpuinfo | sort -u` to see which features the OS exposes.
 
-**An index on SSD searches slowly.** Check that the drive is local NVMe (not a network volume), stripe large indexes
-over several drives with `shard_roots` at build time, and tune for the placement you serve with.
+### pip reports a compilation error
 
-**Searching an index on SSD fails to set up io_uring.** The kernel or a container may disable io_uring, or the locked-memory limit may
-be too low. Check `sysctl kernel.io_uring_disabled`, run outside restrictive container profiles, and raise
-`ulimit -l`.
+Read the first compiler or CMake error above pip's summary. Check the CMake version and the
+compiler's OpenMP runtime. For Clang on Ubuntu, install LLVM's OpenMP development package
+(`libomp-dev`). [Installation requirements](getting-started.md#install).
 
-**A search at a recall target finds no tuned setting.** Tune first (`index.tune`, or `mars_tune`), in the placement and
-with the k you search with.
+### Importing or opening an index fails with an instruction-set error
 
-**Recall on new queries is below the target.** Tune on queries drawn at random from the kind you will serve. Query
-files are often ordered by topic, so the first queries of a file are a poor sample.
+MARS is built with `-march=native`. Rebuild it on the destination host or a host with the same
+CPU features. Check the AVX-512 requirements if `mars.Index` reports an unsupported CPU.
 
-**An index from an earlier version is refused.** Rebuild it (`mars.build` or `mars_build`).
+## SSD-backed search
+
+### Opening the index fails during io_uring setup
+
+Check whether the host kernel, administrator settings, or container security profile restrict
+`io_uring`. On kernels with the setting, `sysctl kernel.io_uring_disabled` reports the host
+policy. Try running on the Linux host, or use `all_dram` if the index fits in memory.
+
+### Opening a tier on SSD gives an invalid argument error
+
+SSD tiers use direct I/O (`O_DIRECT`). Move the index to a local filesystem that supports it,
+such as ext4 or XFS. [SSD troubleshooting details](../.agents/faq.md#a-tier-on-ssd-cannot-be-opened).
+
+### Search on SSD is slower than expected
+
+Use local NVMe storage and tune with the same placement and concurrency as your workload. For
+larger indexes, build with a shard root on each of several drives to distribute reads. If the
+I/O counters show frequent fallbacks from registered buffers, check the locked-memory limit
+with `ulimit -l`. [SSD and profiling details](../.agents/searching.md#output).
+
+## Tuning and index compatibility
+
+### Search cannot find a tuned setting for the target
+
+Tune for the requested placement and `k`. Check the tuning output for reachable targets and verify
+that the index has a `tuning.json` if you are opening it again from another process.
+[Tuning walkthrough](getting-started.md#tune-and-measure-recall).
+
+### Recall on held-out queries is below the target
+
+Retune on a representative sample of queries and evaluate on a disjoint set. Verify the
+ground truth uses the same corpus order, embeddings, and MaxSim definition as your index.
+Keep the placement, result count, and kernels consistent between tuning and evaluation.
+
+### MARS rejects an index written by an earlier version
+
+Rebuild the index from its embeddings and document lengths using the version that will serve it.
+Follow up by tuning the new index if you use recall targets.
+[Build an index](getting-started.md#build-and-search).

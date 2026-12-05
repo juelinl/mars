@@ -1,40 +1,80 @@
 # C++ library
 
-The Python package and the command-line tools are built on `libmars`, whose public API is
-[`include/mars/`](../include/mars/) (`#include <mars/mars.hpp>`). It is the same API as in Python.
+Use `libmars` to build, tune, search, and inspect indexes from C++. Include `<mars/mars.hpp>` to
+access the [public headers](../include/mars/).
 
-## Install and link
+## Build and install
+
+Run from the source checkout on a supported Linux x86-64 machine with CMake, Ninja, and a C++20
+compiler with OpenMP. The library is compiled for the build CPU.
+[Hardware and toolchain requirements](getting-started.md#install).
 
 ```bash
-cmake -S . -B build -G Ninja && cmake --build build -j
-cmake --install build --prefix /opt/mars          # libmars, its headers and its CMake package
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build --parallel
+cmake --install build --prefix "$HOME/.local"
 ```
 
+The install includes the shared library, public headers, and a CMake package. In your
+application's CMake project, link the imported target to an existing `app` target.
+
 ```cmake
-find_package(mars 0.1 REQUIRED)                   # with -DCMAKE_PREFIX_PATH=/opt/mars
+find_package(mars 0.1 CONFIG REQUIRED)
+target_compile_features(app PRIVATE cxx_std_20)
 target_link_libraries(app PRIVATE mars::mars)
 ```
 
-Your program needs neither MARS's other headers nor `-march=native`; `libmars` is compiled for the CPU it was built on.
+If CMake cannot find the installation, pass `-DCMAKE_PREFIX_PATH="$HOME/.local"` when configuring
+your application. The imported target supplies the public include directory.
 
-## Use
+## Build and search an index
 
 ```cpp
+#include <cstddef>
 #include <mars/mars.hpp>
 
-mars::build("emb.npy", "doclens.bin", "index");
-
-mars::index index = mars::index::open("index", {.placement = mars::placement::hybrid(), .lanes = 8});
-mars::search_results results = index.search(queries, num_queries, {.k = 100, .target_recall = 0.95});
-// results.ids[q * results.k + i] and results.scores[...]: query q's i-th best document
-
-mars::tuning_result tuned = index.tune(train_queries, num_train, ground_truth, ground_truth_k);
-mars::memory_estimate memory = mars::estimate_memory("index");
+mars::search_results search_corpus(const float* queries, std::size_t num_queries) {
+    mars::build("emb.npy", "doclens.bin", "index");
+    auto index = mars::index::open("index", {.placement = mars::placement::all_dram()});
+    return index.search(queries, num_queries, {.k = 10});
+}
 ```
 
-Queries are `num_queries x 32 x dim` floats, one query after another; ground truth is `num_train x ground_truth_k`
-document ids, best first. Errors are exceptions derived from `mars::error`; `mars::set_log_sink` receives the library's
-messages, which are dropped by default. The headers document every option.
+Call `mars::build` once per index directory. Open the existing index directly on later runs,
+and reuse the open index across query batches. The example keeps a small corpus in DRAM.
+Use `mars::estimate_memory("index")` and select the placement that fits your memory budget.
+[Input files](command-line.md#input-files) · [Index placement](concepts.md#index-placement).
 
-[`examples/search.cpp`](../examples/search.cpp) (`./build.sh` builds it as `example_search INDEX QUERIES [TARGET]`)
-opens an index, searches a query file and prints each query's best documents.
+Store query data as a contiguous buffer of `num_queries × 32 × dim` floats. For query `q`,
+the result at rank offset `i` is `results.ids[q * results.k + i]` with score
+`results.scores[q * results.k + i]`. Missing results have ID `-1` and score `-inf`.
+
+## Search at a recall target
+
+With an open index, tune using the exact top document IDs for the training queries. Store these
+IDs in a contiguous `int64_t` buffer with `ground_truth_k` entries per query, ordered best first.
+Then search with the same placement and `k`.
+
+```cpp
+auto tuned = index.tune(train_queries, num_train, ground_truth, ground_truth_k,
+                        {.k = 10, .targets = {0.95}});
+if (tuned.settings.front().reachable) {
+    auto results = index.search(queries, num_queries, {.k = 10, .target_recall = 0.95});
+    // Use results.ids and results.scores.
+}
+```
+
+Catch `mars::error` for library failures. Register a callback with `mars::set_log_sink` before
+using MARS to receive build and load messages.
+[Search and tuning declarations](../include/mars/index.hpp) · [Logging declarations](../include/mars/log.hpp).
+
+## Run the bundled example
+
+```bash
+build/example_search index queries.bin
+```
+
+The example opens a hybrid index with eight lanes and returns ten results per query. It requires
+at least eight available worker threads and a system that supports SSD-backed search. To supply
+a recall target as the third argument, tune for hybrid placement and `k=10` first.
+[Example source](../examples/search.cpp) · [Query file format](command-line.md#input-files).
