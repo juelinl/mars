@@ -84,7 +84,9 @@ rule gives a corpus of half a billion tokens. `cpp/construction/build_config.hpp
 **Rebuilding at given orders.** Every index stores the two orders it was laid out in, as `orders/doc.<name>.u32` and
 `orders/ivf.<name>.u32`. A configuration with `"doc_order"` and `"ivf_order"` pointing at them (paths relative to the
 configuration file are allowed) skips the graph and the walk and reproduces that index's files exactly, which is how
-changes to the build are verified. Identity orders lay an index out in document-id order instead, which is useful for
+changes to the build are verified. Across machines this needs the same k-means kernel: `partition.backend` `auto` is
+`amx-bf16` on a CPU with AMX and `fp32` elsewhere, and the two can give different files, so a rebuild on another kind
+of CPU names the backend the index was built with. Identity orders lay an index out in document-id order instead, which is useful for
 measuring what the similarity order is worth.
 
 ## Time and memory

@@ -82,7 +82,8 @@ Execution
   --lanes N           queries in flight (1); each gets threads / lanes threads
   --kernels auto|amx|vnni|avx512|scalar
                       scoring kernels (auto: the best this CPU has; AMX and VNNI
-                      return the same documents)
+                      return the same documents, except that the hybrid's
+                      high-plane pass uses an int8 query on AMX)
   --device auto|i7i|generic|FILE
                       read granularity, coalescing gap and io_uring flags (auto:
                       i7i on an AWS i7i instance, else generic); FILE holds MARS_*
