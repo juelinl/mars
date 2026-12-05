@@ -151,6 +151,17 @@ with the AVX-512 kernels must reproduce the tier-file hashes and ids stored in `
 purpose with `golden_test cpp/tests/golden --update` and say why in the commit. `api_test` builds, searches and tunes
 the same corpus through `libmars` only and must return the same ids.
 
+## python ([`python/`](../python/))
+
+The Python package `mars`. `src/core.cpp` is the extension module `mars._core`: nanobind bindings over the public API
+only (the layering check refuses other includes), taking NumPy arrays without copies, returning NumPy arrays that own
+their memory, releasing the GIL while the engine works, translating the C++ exceptions into the package's classes and
+handing the library's log lines to Python. `mars/__init__.py` is the Python API on top: `build`, `Index` (search,
+tune, info), `describe_index`, `verify_index`, `estimate_memory`, `recall`, the exception classes (`Error` and its
+subclasses, which also derive from `ValueError` and `OSError` where they fit) and the `mars` logger. `tests/` is the
+pytest suite on a small synthetic corpus with brute-force ground truth. `pyproject.toml` (at the repository root) builds
+it with scikit-build-core, which configures CMake with `MARS_PYTHON=ON` and installs only the module.
+
 ## examples ([`examples/`](../examples/))
 
 Programs that use only the public API, built by `./build.sh` next to the tools; see the

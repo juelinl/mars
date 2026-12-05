@@ -15,6 +15,10 @@ module holds and which modules it may depend on; the code folders hold no docume
 core, exec, config, trace  <-  kernels, io  <-  storage  <-  search  <-  construction  <-  api  <-  apps
 ```
 
+The Python package `mars` (`python/`, built by `pip install .` through `pyproject.toml` and scikit-build-core) is
+nanobind bindings over the same public API (`python/src/core.cpp`, the module `mars._core`, with the library compiled
+in) and the Python layer in `python/mars/__init__.py`.
+
 The public C++ API is `include/mars/` (`mars/mars.hpp` includes it all): `mars::build`, `mars::index` (open, search,
 info, tune), `describe_index`, `verify_index`, `estimate_memory`, the exceptions and the log sink. `examples/` shows its use. The `api` module implements it, and the shared library
 `libmars` is `api` over every module, exporting only the `MARS_API` symbols; programs that use it need neither the
@@ -125,6 +129,7 @@ it).
 
 `./check.sh [BUILD_DIR]` runs everything a change must pass, in one step. It first refuses a host that is not Linux
 on x86-64 with AVX-512 F/BW/DQ/VL/CD, then configures and builds a Release build (with Ninja when present), runs
-`ctest`, `tools/check_format.py` (skipped when clang-format is missing; set `CLANG_FORMAT` to choose one) and
-`tools/check_layering.py`. It prints a summary per step and exits non-zero on any failure; the logs stay in
+`ctest`, the Python package's tests (`python/tests/`, with pytest against the module built in `BUILD_DIR`; skipped
+when the interpreter lacks nanobind, NumPy or pytest; set `PYTHON` to choose one), `tools/check_format.py` (skipped
+when clang-format is missing; set `CLANG_FORMAT` to choose one) and `tools/check_layering.py`. It prints a summary per step and exits non-zero on any failure; the logs stay in
 `BUILD_DIR` (default `build-check/`).

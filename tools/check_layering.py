@@ -12,7 +12,7 @@ reload_settings: library code gets typed settings from its owner. Only apps
 and tests may include core/print.hpp: the library prints nothing and logs
 through core/log.hpp. The public headers (include/mars/) include only each
 other and the standard library, and the examples (examples/) include only
-<mars/...> and the standard library.
+<mars/...> and the standard library, and so do the Python bindings (python/src/).
 See .agents/architecture.md and .agents/modules.md.
 """
 from __future__ import annotations
@@ -107,9 +107,13 @@ def main(argv=None) -> int:
         for target in INCLUDE.findall(path.read_text(errors="replace")):
             if not target.startswith("mars/"):
                 violations.append(f"{path.relative_to(ROOT)}: a public header includes \"{target}\"")
-    for path in sorted((ROOT / "examples").glob("*.cpp")):
-        for target in INCLUDE.findall(path.read_text(errors="replace")):
-            violations.append(f"{path.relative_to(ROOT)}: an example includes \"{target}\" (only <mars/...>)")
+    # The examples and the Python bindings use the public API only: no project includes, and no
+    # internal module through <...>.
+    angle = re.compile(r'^\s*#\s*include\s*<([^>]+)>', re.M)
+    for path in sorted((ROOT / "examples").glob("*.cpp")) + sorted((ROOT / "python" / "src").glob("*.cpp")):
+        text = path.read_text(errors="replace")
+        for target in INCLUDE.findall(text) + [t for t in angle.findall(text) if t.split("/")[0] in MODULES]:
+            violations.append(f"{path.relative_to(ROOT)}: includes \"{target}\" (only <mars/...>)")
     if args.list:
         for (src, dst), n in sorted(graph.items()):
             flag = "" if dst in ALLOWED[src] else "   <-- not allowed"

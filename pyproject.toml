@@ -1,0 +1,36 @@
+[build-system]
+requires = ["scikit-build-core>=0.11", "nanobind>=2.0"]
+build-backend = "scikit_build_core.build"
+
+[project]
+name = "mars-retrieval"
+version = "0.1.0"
+description = "Multi-vector (ColBERT-style) retrieval with fine-grained filtering on CPUs and SSDs"
+readme = "README.md"
+requires-python = ">=3.9"
+license = "MIT"
+dependencies = ["numpy>=1.22"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Programming Language :: C++",
+    "Operating System :: POSIX :: Linux",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.scikit-build]
+minimum-version = "build-system.requires"
+# The package is compiled for the machine it is installed on (-march=native, AVX-512 required).
+build-dir = "build/python-{wheel_tag}"
+cmake.build-type = "Release"
+build.targets = ["_core"]
+install.components = ["python"]
+wheel.packages = ["python/mars"]
+
+[tool.scikit-build.cmake.define]
+MARS_PYTHON = "ON"
+MARS_CPU_TESTS = "OFF"
+
+[tool.pytest.ini_options]
+testpaths = ["python/tests"]

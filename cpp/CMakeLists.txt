@@ -225,15 +225,21 @@ target_link_libraries(mars_native_lib INTERFACE mars_construction_lib mars_api_l
 add_library(mars_api_lib STATIC api/calibration.cpp api/engine.cpp api/tuner.cpp)
 mars_module(mars_api_lib)
 target_link_libraries(mars_api_lib PUBLIC mars_construction_lib)
-add_library(mars SHARED api/build.cpp api/cpu.cpp api/index.cpp api/inspect.cpp api/version.cpp)
+# The public API's code, compiled once: into libmars and into the Python module.
+add_library(mars_public_objects OBJECT api/build.cpp api/cpu.cpp api/index.cpp api/inspect.cpp
+            api/version.cpp)
+target_include_directories(mars_public_objects PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mars_public_objects PRIVATE mars_api_lib)
+target_compile_options(mars_public_objects PRIVATE -falign-functions=64)
+set_target_properties(mars_public_objects PROPERTIES POSITION_INDEPENDENT_CODE ON
+                      CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
+add_library(mars SHARED $<TARGET_OBJECTS:mars_public_objects>)
 add_library(mars::mars ALIAS mars)
 target_include_directories(mars PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
                                        $<INSTALL_INTERFACE:include>)
-target_include_directories(mars PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mars PRIVATE mars_api_lib)
-target_compile_options(mars PRIVATE -falign-functions=64)
-set_target_properties(mars PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
-                      VERSION 0.1 SOVERSION 0 LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+set_target_properties(mars PROPERTIES VERSION 0.1 SOVERSION 0
+                      LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 # The CPU check runs before anything needs AVX-512, so it is compiled for any x86-64 CPU.
 set_source_files_properties(api/cpu.cpp PROPERTIES COMPILE_OPTIONS "-march=x86-64")
 
@@ -246,6 +252,22 @@ file(WRITE ${CMAKE_BINARY_DIR}/marsConfig.cmake
      "include(\"\${CMAKE_CURRENT_LIST_DIR}/marsTargets.cmake\")\n")
 write_basic_package_version_file(${CMAKE_BINARY_DIR}/marsConfigVersion.cmake VERSION 0.1
                                  COMPATIBILITY SameMinorVersion)
+# The Python module mars._core (python/): bindings over the public API (python/src/core.cpp includes
+# only <mars/...>), with the library compiled in, so the package needs no libmars. Built by
+# pip / scikit-build-core (pyproject.toml), which installs the "python" component.
+option(MARS_PYTHON "Build the Python module" OFF)
+if(MARS_PYTHON)
+  find_package(Python 3.9 REQUIRED COMPONENTS Interpreter Development.Module)
+  execute_process(COMMAND "${Python_EXECUTABLE}" -m nanobind --cmake_dir
+                  OUTPUT_STRIP_TRAILING_WHITESPACE OUTPUT_VARIABLE nanobind_ROOT)
+  find_package(nanobind CONFIG REQUIRED)
+  nanobind_add_module(_core NB_STATIC ${PROJECT_SOURCE_DIR}/python/src/core.cpp
+                      $<TARGET_OBJECTS:mars_public_objects>)
+  target_include_directories(_core PRIVATE ${PROJECT_SOURCE_DIR}/include)
+  target_link_libraries(_core PRIVATE mars_api_lib)
+  install(TARGETS _core LIBRARY DESTINATION mars COMPONENT python)
+endif()
+
 # The public API's example (examples/), built against libmars like any user program.
 add_executable(example_search ${PROJECT_SOURCE_DIR}/examples/search.cpp)
 target_link_libraries(example_search PRIVATE mars::mars)

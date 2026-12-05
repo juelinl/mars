@@ -65,6 +65,7 @@ struct search_settings {
     // > 0: use the fastest tuned setting whose recall target is at least this (the index's
     // tuning.json). 0: use n_probe, k_doc and c_shortlist.
     double target_recall = 0;
+    // n_probe and k_doc beyond the index's size mean all of it (every leaf, every document).
     size_t n_probe = 96;         // IVF leaves probed per query token
     size_t k_doc = 1800;         // candidates kept after token-level filtering
     double c_shortlist = 0.975;  // shortlist confidence, in (0.5, 1)

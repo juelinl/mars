@@ -137,8 +137,11 @@ search_results index::search(const float* queries,
                 throw invalid_argument_error("n_probe and k_doc must be at least 1");
             if (!(settings.c_shortlist > 0.5 && settings.c_shortlist < 1))
                 throw invalid_argument_error("c_shortlist must be in (0.5, 1)");
-            query =
-                search::setting(settings.k, settings.n_probe, settings.k_doc, settings.c_shortlist);
+            // Beyond the index's size, a knob means all of it: every leaf, every document.
+            query = search::setting(settings.k,
+                                    std::min(settings.n_probe, info.num_leaves),
+                                    std::min(settings.k_doc, info.num_documents),
+                                    settings.c_shortlist);
             if (impl_->tuning.gamma > 0)
                 query.gamma = impl_->tuning.gamma;
         }
