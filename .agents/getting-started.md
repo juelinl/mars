@@ -19,7 +19,7 @@ configure step stops with an error; see the [FAQ](faq.md#the-build-stops-the-cpu
 **Operating system.** Linux with io_uring (a 5.x kernel or later), which every read from SSD goes through; MARS is tested on Ubuntu 22.04 and 24.04. macOS and Windows are not supported. WSL2 may work on a CPU with AVX-512,
 but it is untested, and its virtual disks will not show the SSD performance MARS is designed for.
 
-**Tools.** CMake 3.24 or later, Ninja, a C++20 compiler with OpenMP (tested with GCC 12 and 13), and python3 (standard
+**Tools.** CMake 3.24 or later, Ninja, a C++20 compiler with OpenMP (tested with GCC 12 and 13, and with clang 18 and 23 and LLVM's OpenMP runtime; all write the same index files), and python3 (standard
 library only) for the scripts in `tools/`. liburing and {fmt} are vendored, so nothing else needs installing.
 
 **Storage and memory.** How much DRAM a search needs depends on where its tiers live (the

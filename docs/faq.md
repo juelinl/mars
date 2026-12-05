@@ -4,8 +4,8 @@
 DQ, VL and CD. Build and run on such a machine (Intel Skylake-SP or later, AMD Zen 4 or later).
 
 **`pip install .` fails while compiling.** The package builds MARS from source: it needs CMake 3.24 or later and a
-C++20 compiler with OpenMP (GCC 12 or later works), on Linux with an AVX-512 CPU. The error above the pip summary says
-which step failed.
+C++20 compiler with OpenMP (GCC 12 or later, or clang 18 or later with LLVM's OpenMP runtime, `libomp-dev` on Ubuntu),
+on Linux with an AVX-512 CPU. The error above the pip summary says which step failed.
 
 **`import mars` fails with "Illegal instruction", or `mars.Index` raises `UnsupportedError`.** MARS was compiled on a
 machine with other CPU features (it uses `-march=native`), or this CPU lacks AVX-512. Reinstall it on this machine.

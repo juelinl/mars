@@ -9,6 +9,7 @@
 // C.x, S.x: the int32 dot products of the code bytes (C) or 0/1 sign bytes (S) with the query
 // bytes x (high, low). Tile shapes and the tdpbusd operand layout: residual_int8_amx_tiles.hpp.
 // This file is compiled with -mamx-tile -mamx-int8; call only after residual_amx_available().
+#include <cpuid.h>
 #include <sys/syscall.h>
 #include <unistd.h>
 #include <algorithm>
@@ -104,9 +105,15 @@ inline void decode_block(const residual_document& doc, size_t b, size_t chunks, 
 }  // namespace
 
 bool residual_amx_available() {
-    static const bool ok = __builtin_cpu_supports("amx-tile") &&
-                           __builtin_cpu_supports("amx-int8") &&
-                           __builtin_cpu_supports("avx512bw") && request_permission();
+    // CPUID.(7,0):EDX bit 24 AMX-TILE, bit 25 AMX-INT8, read directly: clang 18 does not know
+    // these names in __builtin_cpu_supports.
+    static const bool ok = [] {
+        unsigned a, b, c, d;
+        if (!__get_cpuid_count(7, 0, &a, &b, &c, &d))
+            return false;
+        return (d >> 24 & 1) && (d >> 25 & 1) && __builtin_cpu_supports("avx512bw") &&
+               request_permission();
+    }();
     return ok;
 }
 

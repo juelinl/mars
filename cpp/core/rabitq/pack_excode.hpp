@@ -5,7 +5,6 @@
 #include <stdexcept>
 
 #include <immintrin.h>
-#include <omp.h>
 
 #include <cmath>
 #include <cstddef>

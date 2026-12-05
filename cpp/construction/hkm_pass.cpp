@@ -79,7 +79,11 @@ row_sample sample_rows(const raw_file& raw,
             else if (hold(first + i))
                 kept.push_back(uint32_t(i));
         }
-        for (auto [list, dst] : {std::pair{&picked, &out.sample}, std::pair{&kept, &out.held}}) {
+        // Plain variables, not a structured binding: clang cannot use a binding inside an OpenMP
+        // region (clang 23 rejects it, clang 18 crashes).
+        for (const auto& job : {std::pair{&picked, &out.sample}, std::pair{&kept, &out.held}}) {
+            auto* const list = job.first;
+            auto* const dst = job.second;
             const size_t base = dst->size();
             dst->resize(base + list->size() * dim);
 #pragma omp parallel for schedule(static)

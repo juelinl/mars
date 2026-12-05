@@ -5,7 +5,6 @@
 
 #include <emmintrin.h>
 #include <immintrin.h>
-#include <omp.h>
 
 #include <algorithm>
 #include <cassert>

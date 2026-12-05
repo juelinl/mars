@@ -2,11 +2,16 @@
 // Identity hash of large arrays: FNV-1a over fixed 4 MiB blocks in parallel, then over the byte
 // count and the block hashes. The value depends only on the bytes, not on the thread count. The
 // IVF, flat and residual headers record it to tie each file to the index it was built from.
-#include <omp.h>
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <vector>
+
+// The blocks are hashed by an OpenMP loop. Code built without OpenMP would get a serial copy of this
+// inline function, which the linker could then keep for every caller.
+#ifndef _OPENMP
+#error "core/block_hash.hpp needs OpenMP: include it only in modules that link OpenMP::OpenMP_CXX"
+#endif
 
 namespace mars {
 // 64-bit FNV-1a over `bytes` bytes, continuing from `hash`.

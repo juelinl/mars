@@ -32,6 +32,10 @@ function(mars_module target)
  set_target_properties(${target} PROPERTIES POSITION_INDEPENDENT_CODE ON
                        CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON)
  target_compile_options(${target} PUBLIC -march=native)
+ # Multiply-adds fused across statements, as GCC does in GNU mode, named so that the index files
+ # do not depend on the compiler's default: clang's own (within one expression) moves the residual
+ # scale factors by a few ulps. GCC 12, GCC 13 and clang 18 write the same files with it.
+ target_compile_options(${target} PUBLIC -ffp-contract=fast)
  # 64-byte function alignment keeps the hot loops' placement, and so their timing, stable when
  # other code is linked in or out.
  target_compile_options(${target} PRIVATE -falign-functions=64)

@@ -17,9 +17,13 @@ void check_keys(const json::value& object,
                 const std::string& where) {
     if (object.type != json::value::kind::kObject)
         throw std::invalid_argument(where + " must be a JSON object");
-    for (const auto& [key, _] : object.fields)
+    // A plain reference, not a structured binding: clang 18 cannot capture a binding in a lambda
+    // when OpenMP is on (clang 23 can).
+    for (const auto& field : object.fields) {
+        const std::string& key = field.first;
         if (std::none_of(keys.begin(), keys.end(), [&](const char* k) { return key == k; }))
             throw std::invalid_argument("unknown configuration key " + where + "." + key);
+    }
 }
 
 void read(const json::value& object, const char* key, uint64_t& out) {  // size_t too
