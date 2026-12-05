@@ -61,7 +61,7 @@ Tuning
                     "tT N_PROBE K_DOC C_SHORTLIST" per reachable target
   --k N             Recall@k and results per query (100)
 Placement and execution (as mars_search)
-  --tiers I,F,R     ram or ssd for the IVF, flat and residual tiers (ram,ssd,ssd)
+  --tiers I,F,R     ram or ssd for the IVF, flat and residual tiers (ram,ram,ssd)
   --threads N       worker threads (every allowed CPU)
   --lanes N         queries in flight (1)
   --kernels K       auto|amx|vnni|avx512|scalar (auto)

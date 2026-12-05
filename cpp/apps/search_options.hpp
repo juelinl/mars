@@ -21,7 +21,7 @@ struct search_options {
     std::string plan;  // rows: ID N_PROBE K_DOC [C_SHORTLIST]
     // Tiers: true = in DRAM, false = on SSD (O_DIRECT reads). Default: the IVF in DRAM, the flat
     // and residual tiers on SSD.
-    bool ivf_ram = true, flat_ram = false, residual_ram = false;
+    bool ivf_ram = true, flat_ram = true, residual_ram = false;  // hybrid by default
     // --c-shortlist C, the confidence C_shortlist of the adaptive shortlist
     // (search::adaptive_cut): each query reranks the candidates that the one-bit refinement
     // cannot rule out of its top k at confidence C. With C fixed, nprobe and K_doc tune the search.
@@ -57,7 +57,7 @@ struct search_options {
     // Every tier in RAM (no SSD reads).
     bool all_ram() const { return ivf_ram && flat_ram && residual_ram; }
 
-    // The tiers as --tiers spells them, e.g. "ram,ssd,ssd".
+    // The tiers as --tiers spells them, e.g. "ram,ram,ssd" (the hybrid default).
     std::string tiers() const {
         auto t = [](bool ram) {
             return ram ? "ram" : "ssd";

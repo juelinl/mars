@@ -26,7 +26,8 @@ struct engine_config {
     // The three tiers' places: the IVF (one-bit codes by leaf), the flat tier (one-bit records by
     // document) and the residual planes. all-DRAM, hybrid (residual on SSD) and all-SSD are the
     // paper's placements.
-    placement ivf = placement::kDram, flat = placement::kDram, residual = placement::kDram;
+    // Default: the hybrid (residual planes on SSD, everything else in DRAM).
+    placement ivf = placement::kDram, flat = placement::kDram, residual = placement::kSsd;
     // The refinement and reranking kernels, resolved against the CPU at load
     // (kernels::plan_kernels).
     kernels::kernel_request kernels;

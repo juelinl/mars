@@ -17,7 +17,7 @@ struct tuned_setting {
 
 // One mars_tune run: a placement and k, the conditions it ran under, and its settings.
 struct tuning_entry {
-    std::string tiers;  // e.g. "ram,ssd,ssd"
+    std::string tiers;  // e.g. "ram,ram,ssd"
     size_t k = 100;
     double gamma = 0.23;  // the gamma the settings were tuned with
     double margin = 0;

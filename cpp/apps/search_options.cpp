@@ -75,8 +75,8 @@ Search (the knobs that trade recall for speed)
                       --nprobe, --k-doc, --c-shortlist and --plan
 Placement
   --tiers I,F,R       where the IVF, flat and residual tiers live: ram or ssd each
-                      (ram,ssd,ssd); ram,ram,ram all in DRAM, ram,ram,ssd the
-                      hybrid, ssd,ssd,ssd all on SSD
+                      (ram,ram,ssd, the hybrid); ram,ram,ram all in DRAM,
+                      ssd,ssd,ssd all on SSD
 Execution
   --threads N         worker threads (default: every allowed CPU)
   --lanes N           queries in flight (1); each gets threads / lanes threads
