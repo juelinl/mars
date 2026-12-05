@@ -11,7 +11,8 @@ apps and tests may call current_settings / override_settings /
 reload_settings: library code gets typed settings from its owner. Only apps
 and tests may include core/print.hpp: the library prints nothing and logs
 through core/log.hpp. The public headers (include/mars/) include only each
-other and the standard library.
+other and the standard library, and the examples (examples/) include only
+<mars/...> and the standard library.
 See .agents/architecture.md and cpp/<module>/README.md.
 """
 from __future__ import annotations
@@ -106,6 +107,9 @@ def main(argv=None) -> int:
         for target in INCLUDE.findall(path.read_text(errors="replace")):
             if not target.startswith("mars/"):
                 violations.append(f"{path.relative_to(ROOT)}: a public header includes \"{target}\"")
+    for path in sorted((ROOT / "examples").glob("*.cpp")):
+        for target in INCLUDE.findall(path.read_text(errors="replace")):
+            violations.append(f"{path.relative_to(ROOT)}: an example includes \"{target}\" (only <mars/...>)")
     if args.list:
         for (src, dst), n in sorted(graph.items()):
             flag = "" if dst in ALLOWED[src] else "   <-- not allowed"

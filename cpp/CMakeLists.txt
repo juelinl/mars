@@ -215,17 +215,21 @@ target_link_libraries(mars_construction_lib PUBLIC mars_search_lib)
 
 # Everything the CPU programs and tests use.
 add_library(mars_native_lib INTERFACE)
-target_link_libraries(mars_native_lib INTERFACE mars_construction_lib)
+target_link_libraries(mars_native_lib INTERFACE mars_construction_lib mars_api_lib)
 
 # libmars: the public C++ API (include/mars/, implemented in api/) over every module. The modules
 # are linked privately, so a program using libmars needs neither their headers nor -march=native;
 # only MARS_API symbols are exported.
-add_library(mars SHARED api/build.cpp api/cpu.cpp api/index.cpp api/version.cpp)
+# The engine (api/engine.hpp), the load path libmars and the benchmark programs share.
+add_library(mars_api_lib STATIC api/engine.cpp)
+mars_module(mars_api_lib)
+target_link_libraries(mars_api_lib PUBLIC mars_construction_lib)
+add_library(mars SHARED api/build.cpp api/cpu.cpp api/index.cpp api/inspect.cpp api/version.cpp)
 add_library(mars::mars ALIAS mars)
 target_include_directories(mars PUBLIC $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
                                        $<INSTALL_INTERFACE:include>)
 target_include_directories(mars PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(mars PRIVATE mars_construction_lib)
+target_link_libraries(mars PRIVATE mars_api_lib)
 target_compile_options(mars PRIVATE -falign-functions=64)
 set_target_properties(mars PROPERTIES CXX_VISIBILITY_PRESET hidden VISIBILITY_INLINES_HIDDEN ON
                       VERSION 0.1 SOVERSION 0 LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
@@ -241,6 +245,11 @@ file(WRITE ${CMAKE_BINARY_DIR}/marsConfig.cmake
      "include(\"\${CMAKE_CURRENT_LIST_DIR}/marsTargets.cmake\")\n")
 write_basic_package_version_file(${CMAKE_BINARY_DIR}/marsConfigVersion.cmake VERSION 0.1
                                  COMPATIBILITY SameMinorVersion)
+# The public API's example (examples/), built against libmars like any user program.
+add_executable(example_search ${PROJECT_SOURCE_DIR}/examples/search.cpp)
+target_link_libraries(example_search PRIVATE mars::mars)
+set_target_properties(example_search PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+                      BUILD_RPATH "$ORIGIN")
 install(FILES ${CMAKE_BINARY_DIR}/marsConfig.cmake ${CMAKE_BINARY_DIR}/marsConfigVersion.cmake
         DESTINATION ${CMAKE_INSTALL_LIBDIR}/cmake/mars)
 
@@ -279,7 +288,7 @@ add_executable(mars_tune apps/mars_tune.cpp apps/search_options.cpp apps/engine.
  apps/calibration.cpp)
 target_link_libraries(mars_tune PRIVATE mars_native_lib)
 set_target_properties(mars_tune PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
-# mars_build uses the public API only: it links libmars (found next to it, $ORIGIN) and {fmt}
+# mars_build and mars_bundle use the public API only: it links libmars (found next to it, $ORIGIN) and {fmt}
 # for its printing.
 add_executable(mars_build apps/mars_build.cpp)
 target_include_directories(mars_build PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
@@ -287,8 +296,10 @@ target_link_libraries(mars_build PRIVATE mars::mars mars_fmt_lib)
 set_target_properties(mars_build PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
                       BUILD_RPATH "$ORIGIN")
 add_executable(mars_bundle apps/mars_bundle.cpp)
-target_link_libraries(mars_bundle PRIVATE mars_native_lib)
-set_target_properties(mars_bundle PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+target_include_directories(mars_bundle PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(mars_bundle PRIVATE mars::mars mars_fmt_lib)
+set_target_properties(mars_bundle PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}"
+                      BUILD_RPATH "$ORIGIN")
 if(MARS_CPU_TESTS)
  add_executable(shortlist_test tests/shortlist_test.cpp)
  target_link_libraries(shortlist_test PRIVATE mars_native_lib)

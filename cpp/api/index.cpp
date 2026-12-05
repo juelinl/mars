@@ -1,22 +1,14 @@
-// mars::index and mars::estimate_memory (include/mars/index.hpp) over search::searcher.
+// mars::index (include/mars/index.hpp) over api::engine, the load path the tools share.
 #include "mars/index.hpp"
 #include <fmt/format.h>
-#include <omp.h>
-#include <algorithm>
-#include <chrono>
-#include <cmath>
 #include <limits>
 #include <mutex>
 #include <numeric>
+#include "api/engine.hpp"
 #include "api/guard.hpp"
 #include "config/settings.hpp"
-#include "exec/affinity.hpp"
-#include "exec/pool.hpp"
-#include "exec/team.hpp"
 #include "kernels/registry.hpp"
 #include "mars/errors.hpp"
-#include "search/schedule/schedule.hpp"
-#include "search/searcher.hpp"
 #include "search/tuning.hpp"
 #include "storage/bundle.hpp"
 
@@ -61,11 +53,8 @@ placement placement::parse(const std::string& text) {
 
 struct index::impl {
     index_info info;
-    search::resolved_bundle bundle;
+    std::unique_ptr<api::engine> engine;
     search::tuning_file tuning;
-    std::unique_ptr<exec::pool> pool;
-    std::unique_ptr<exec::team> team;  // one query at a time
-    std::unique_ptr<search::searcher> searcher;
     std::mutex batch;  // one batch at a time
 };
 
@@ -84,14 +73,6 @@ index index::open(const std::string& path, const open_options& options) {
         index_info& info = state->info;
         info.path = path;
         info.placement = options.placement;
-        info.threads = options.threads ? options.threads : exec::allowed_cpus().size();
-        info.lanes = options.lanes;
-        if (!info.lanes || info.lanes > info.threads)
-            throw invalid_argument_error(
-                fmt::format("lanes must be between 1 and the thread count ({threads}): {lanes}",
-                            "threads"_a = info.threads,
-                            "lanes"_a = info.lanes));
-
         search::engine_config config;
         config.ivf = internal(options.placement.ivf);
         config.flat = internal(options.placement.flat);
@@ -99,28 +80,21 @@ index index::open(const std::string& path, const open_options& options) {
         std::string device;
         config.device = device_settings::from_values(device_profile(options.device, device));
         config.kernels = {"auto", "auto"};
-
-        state->bundle = search::resolve_bundle(path);
-        // Threads: the callers (one per lane) plus the pool's workers; OpenMP regions (loading)
-        // use the whole thread count.
-        omp_set_dynamic(0);
-        omp_set_num_threads(int(info.threads));
-        exec::pool::options pool_options;
-        pool_options.workers = info.threads > info.lanes ? info.threads - info.lanes : 0;
-        state->pool = std::make_unique<exec::pool>(pool_options);
-        state->team = std::make_unique<exec::team>(*state->pool, info.threads);
-        state->searcher = std::make_unique<search::searcher>(state->bundle.inputs, config);
+        state->engine = std::make_unique<api::engine>(path, config, options.threads, options.lanes);
         state->tuning = search::read_tuning(search::tuning_path(path));
 
-        const auto& bundle = *state->bundle.bundle;
-        const auto& shape = state->searcher->shape();
+        const auto& engine = *state->engine;
+        const auto& bundle = engine.bundle();
+        const auto& shape = engine.searcher().shape();
+        info.threads = engine.threads();
+        info.lanes = engine.lanes();
         info.id = bundle.id();
         info.dim = shape.dim;
         info.num_documents = shape.num_docs;
         info.num_tokens = shape.num_tokens;
         info.num_leaves = shape.num_leaves;
-        info.kernels = kernels::describe_selection(state->searcher->kernels());
-        info.load_ms = state->searcher->load_ms();
+        info.kernels = kernels::describe_selection(engine.searcher().kernels());
+        info.load_ms = engine.searcher().load_ms();
         return index(std::move(state));
     });
 }
@@ -172,18 +146,8 @@ search_results index::search(const float* queries,
         batch.dim = info.dim;
         batch.rows.resize(num_queries);
         std::iota(batch.rows.begin(), batch.rows.end(), size_t(0));
-        const search::request request{impl_->searcher.get(), query};
-
         std::lock_guard<std::mutex> one_batch(impl_->batch);
-        search::pass pass;
-        if (info.lanes > 1) {
-            search::lane_options lanes;
-            lanes.lanes = info.lanes;
-            lanes.lane_threads = std::max<size_t>(1, info.threads / info.lanes);
-            lanes.pool = impl_->pool.get();
-            pass = search::lanes(request, batch, lanes);
-        } else
-            pass = search::sequential(request, batch, *impl_->team);
+        const search::pass pass = impl_->engine->run(impl_->engine->request(query), batch);
 
         search_results results;
         results.num_queries = num_queries;
@@ -202,26 +166,4 @@ search_results index::search(const float* queries,
     });
 }
 
-memory_estimate estimate_memory(const std::string& path) {
-    return api::guarded([&] {
-        const storage::bundle bundle(path);
-        auto bytes_of = [&](const std::string& file) -> uint64_t {
-            if (file.empty())
-                return 0;
-            for (const auto& entry : bundle.files())
-                if (bundle.file(entry.path) == file)
-                    return entry.bytes;
-            return 0;
-        };
-        memory_estimate estimate;
-        estimate.ivf = bytes_of(bundle.tier_file("ivf"));
-        estimate.flat = bytes_of(bundle.tier_file("flat"));
-        estimate.residual =
-            bytes_of(bundle.tier_file("residual_hi")) + bytes_of(bundle.tier_file("residual_lo"));
-        estimate.always = bytes_of(bundle.tier_file("router_leaves")) +
-                          bytes_of(bundle.file("documents.bin")) +
-                          bytes_of(bundle.file("rotation.bin"));
-        return estimate;
-    });
-}
 }  // namespace mars

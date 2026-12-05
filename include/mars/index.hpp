@@ -113,21 +113,4 @@ private:
     explicit index(std::unique_ptr<impl> state);
     std::unique_ptr<impl> impl_;
 };
-
-// The DRAM an open index holds, from its files' sizes (within 100 MiB of the measured resident
-// set). Add the working memory: about 400 MiB plus about 40 MiB per query in flight (lane). While
-// opening, an IVF placed in DRAM briefly takes about twice its size.
-struct memory_estimate {
-    uint64_t ivf = 0, flat = 0, residual = 0;  // each part's bytes, resident in DRAM
-    uint64_t always = 0;                       // the router, document table and rotation
-
-    // The bytes resident under a placement.
-    uint64_t resident(const placement& where) const {
-        return always + (where.ivf == location::kDram ? ivf : 0) +
-               (where.flat == location::kDram ? flat : 0) +
-               (where.residual == location::kDram ? residual : 0);
-    }
-};
-
-MARS_API memory_estimate estimate_memory(const std::string& path);
 }  // namespace mars

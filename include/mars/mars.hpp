@@ -3,5 +3,6 @@
 #include "mars/build.hpp"
 #include "mars/errors.hpp"
 #include "mars/index.hpp"
+#include "mars/inspect.hpp"
 #include "mars/log.hpp"
 #include "mars/version.hpp"

@@ -16,7 +16,7 @@ core, exec, config, trace  <-  kernels, io  <-  storage  <-  search  <-  constru
 ```
 
 The public C++ API is `include/mars/` (`mars/mars.hpp` includes it all): `mars::build`, `mars::index` (open, search,
-info), `mars::estimate_memory`, the exceptions and the log sink. The `api` module implements it, and the shared library
+info), `describe_index`, `verify_index`, `estimate_memory`, the exceptions and the log sink. `examples/` shows its use. The `api` module implements it, and the shared library
 `libmars` is `api` over every module, exporting only the `MARS_API` symbols; programs that use it need neither the
 internal headers nor `-march=native`. The public headers include only each other and the standard library. The library
 prints nothing: modules log through `core/log.hpp`, which hands lines to the sink a program sets (the tools set
@@ -34,8 +34,8 @@ functions as `mars::error` and its subclasses (`api/guard.hpp`).
 | `storage` | the index bundle (manifest, file checks, hashes) and the IVF file |
 | `search` | the serving engine: the index in memory, the tiers, the six stages and the policies that run batches of queries |
 | `construction` | `mars_build`'s pipeline: raw-embedding reader, two-level k-means, kNN graph, placement orders, tier writers |
-| `api` | the public API's implementation (`include/mars/`): opening and searching an index, building one, the CPU check and the exception boundary |
-| `apps` | the four programs, and the code `mars_search` and `mars_tune` share (`engine`, `search_options`); `mars_build` uses only the public API |
+| `api` | the public API's implementation (`include/mars/`), and `api::engine`: an opened index with its threads, the one load path behind `mars::index` and the benchmark programs |
+| `apps` | the four programs: `mars_build` and `mars_bundle` use only the public API; `mars_search` and `mars_tune` are the benchmark harness (traces, stage timings, open loop, kernel choice) on the internals, opening indexes through `api::engine` (`apps/engine` adds their load lines) |
 | `tests` | one test program per component, run by `ctest` |
 
 A search is configured in two typed parts (`cpp/search/config.hpp`). The `engine_config` a searcher is loaded with
@@ -61,8 +61,8 @@ table are the ones each output row times under `stages`.
 | reranking | `rerank` | `rerank` | residual planes | scores the shortlist from the high plane, then the low plane where needed |
 
 `cpp/search/schedule/` runs a batch of queries under a policy: one query at a time on one team, or in lanes, each a
-closed loop of one query at a time on its own team, or in lanes fed by an open-loop arrival schedule. `apps/engine`
-sets up the threads and the searcher for `mars_search` and `mars_tune`, and `apps/mars_search.cpp` prints the rows.
+closed loop of one query at a time on its own team, or in lanes fed by an open-loop arrival schedule. `api::engine`
+sets up the threads and the searcher for `mars::index`, `mars_search` and `mars_tune`, and `apps/mars_search.cpp` prints the rows.
 
 **Names in the code.** A few things are named differently in the code than in the paper:
 

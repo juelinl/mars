@@ -5,6 +5,7 @@
 //
 // Usage: api_test GOLDEN_DIR
 #include <unistd.h>
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
@@ -153,6 +154,34 @@ int main(int argc, char** argv) {
               "placement strings");
         const auto empty = index.search(nullptr, 0);
         check(empty.num_queries == 0 && empty.ids.empty(), "an empty batch");
+
+        // Inspection.
+        const auto contents = mars::describe_index(path);
+        check(contents.dim == golden::kDim && contents.num_documents == documents &&
+                  contents.num_leaves == size_t(golden::kLeaves) && !contents.files.empty() &&
+                  contents.tiers.size() == 5,
+              "describe_index");
+        for (const auto& file : contents.files)
+            check(file.bytes > 0 && !file.crc32c.empty(), "file " + file.path + " has no hash");
+        mars::verify_index(path, true);
+        {
+            // A flipped byte in the flat tier fails verification.
+            const auto flat = std::find_if(
+                contents.files.begin(), contents.files.end(), [](const mars::index_file& f) {
+                    return f.kind == "flat";
+                });
+            check(flat != contents.files.end(), "a flat tier file");
+            std::fstream file(fs::path(path) / flat->path,
+                              std::ios::in | std::ios::out | std::ios::binary);
+            file.seekg(std::streamoff(flat->bytes / 2));
+            char byte = 0;
+            file.read(&byte, 1);
+            byte = char(byte ^ 1);
+            file.seekp(std::streamoff(flat->bytes / 2));
+            file.write(&byte, 1);
+            file.close();
+            expect_error<mars::error>([&] { mars::verify_index(path); }, "a corrupted file");
+        }
 
         // Memory.
         const auto memory = mars::estimate_memory(path);
