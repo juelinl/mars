@@ -24,7 +24,9 @@
 // Two backends. team(workers) runs each call as one OpenMP parallel region of size() threads.
 // The region must get exactly that many, so a nested call, which OpenMP runs on one thread, is
 // an error. team(pool, workers) posts each call as one exec::pool job, and the caller runs slots
-// too (see pool.hpp). Shared loops use an atomic counter with either backend.
+// too (see pool.hpp). Shared loops use an atomic counter with either backend. A call on one
+// worker (a one-thread team, or run_on(1)) runs inline on the caller with either backend: no
+// pool job, no lock, no OpenMP region.
 #include <omp.h>
 #include <algorithm>
 #include <array>
@@ -205,7 +207,11 @@ public:
                 failure.record();
             }
         };
-        if (pool_) {
+        if (used == 1) {
+            // One worker: the caller runs it inline, with no pool job (whose record and open
+            // list take the pool's mutex, shared by every lane) and no OpenMP region.
+            slot(0);
+        } else if (pool_) {
             using slot_fn = decltype(slot);
             pool_->run(
                 used,
