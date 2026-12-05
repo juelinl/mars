@@ -1,6 +1,25 @@
-# Command reference
+# Command-line tools
 
-Each program prints all of its options with `--help`. These are the ones most runs need.
+The programs `./build.sh` builds into `build/`: the same engine as the library, for building, tuning and benchmarking
+without writing code. Each prints all of its options with `--help`; these are the ones most runs need.
+
+```bash
+./build.sh                                                         # builds into build/ and runs the tests
+build/mars_build emb.f16.bin doclens.bin index                     # build the index
+build/mars_tune index queries.bin gt.tsv --query-ids train.ids     # find the fastest settings
+build/mars_search index queries.bin --query-ids test.ids --target 0.95 > run.out
+python3 tools/summarize.py gt.tsv run.out                          # throughput, latency, recall
+```
+
+## Input files
+
+| File | Contents |
+|---|---|
+| `emb.f16.bin` | the token embeddings: `int32 N`, `int32 D`, then `N x D` float16 (or `emb.bin` with float32, or an `.npy` array) |
+| `doclens.bin` | `int32 M`, then each document's token count (`M` int32 values summing to `N`) |
+| `queries.bin` | `int32 Q`, `int32 32`, `int32 D`, then `Q x 32 x D` float32: 32 tokens per query |
+| `gt.tsv` | for tuning and checking recall: `query document rank` per line, each query's exact top 100 |
+| `train.ids`, `test.ids` | query ids, one per line: tune on a random sample, check on others |
 
 ## mars_build
 
@@ -43,11 +62,3 @@ It prints one JSON line per query (its ids and timings) and a summary line per r
 - `mars_bundle info INDEX` prints an index's shape and files; `mars_bundle verify INDEX` checks every file's checksum.
 - `python3 tools/summarize.py GT OUT` reports throughput, latency and recall for a `mars_search` output.
 
-## Examples
-
-[`examples/`](../examples/) holds programs that use MARS only through its C++ library (`include/mars/`), as your own
-code would; `./build.sh` builds them next to the tools.
-
-- `example_search INDEX QUERIES [TARGET]` ([`examples/search.cpp`](../examples/search.cpp)) opens an index in the
-  hybrid placement, searches a query file at a recall target or at the default knobs, and prints each query's best
-  documents with their scores.

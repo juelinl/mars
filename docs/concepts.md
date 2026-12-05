@@ -13,8 +13,9 @@ Recall@k is the fraction of the exact top k it returns.
 3. **Reranking** scores the shortlist with eight-bit codes and returns the top k.
 
 **Three knobs.** n_probe (IVF leaves per query token), K_doc (candidates after the first stage) and C_shortlist (how
-confident the shortlist must be) trade speed for recall. You rarely set them yourself: `mars_tune` picks the fastest
-values for a recall target, and `mars_search --target` uses them.
+confident the shortlist must be) trade speed for recall. You rarely set them yourself: tuning (`index.tune`, or
+`mars_tune`) picks the fastest values for each recall target, and a search at a target (`target_recall`, or
+`mars_search --target`) uses them.
 
 **Placements.** Each part of the index can live in DRAM or on SSD. On the paper's corpora (Recall@100 0.95):
 
@@ -26,5 +27,6 @@ values for a recall target, and `mars_search --target` uses them.
 
 Choose the placement that fits your memory, then tune for it: the fastest settings differ between placements.
 
-**Lanes.** `mars_search --lanes N` runs N queries at once, each on its share of `--threads`. Many one-thread lanes
-give the highest throughput; fewer lanes with more threads give lower latency per query.
+**Lanes.** An index opened with N lanes (`lanes=N` in Python, `--lanes N` on the command line) runs N queries of a
+batch at once, each on its share of the threads. Many one-thread lanes give the highest throughput; fewer lanes with
+more threads give lower latency per query.

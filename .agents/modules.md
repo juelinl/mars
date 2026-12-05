@@ -165,4 +165,4 @@ it with scikit-build-core, which configures CMake with `MARS_PYTHON=ON` and inst
 ## examples ([`examples/`](../examples/))
 
 Programs that use only the public API, built by `./build.sh` next to the tools; see the
-[command reference](../docs/reference.md#examples).
+[C++ library page](../docs/cpp.md).
