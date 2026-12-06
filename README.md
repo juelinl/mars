@@ -1,23 +1,24 @@
 # MARS
 
-MARS is a CPU-based retrieval engine for ColBERT-style token embeddings. It can serve its index
-from memory, SSDs, or both. By default, MARS filters candidates in memory and reads
-higher-precision data from SSD to rerank them.
+MARS is a multi-vector retrieval engine that runs on CPUs. It searches ColBERT-style token
+embeddings and can serve an index from DRAM, SSD, or both. In the default hybrid mode, MARS
+filters candidates in memory and reads higher-precision data from SSD for reranking.
 
-[Read the paper](https://arxiv.org/html/2612.04573v1) · [Cite MARS](#citation)
+[Read the paper](https://arxiv.org/html/2612.04573v1) · [Citation](#citation)
 
 ## Quick start
 
-Install from the source checkout on a Linux x86-64 machine with AVX-512. The Python package
-requires Python 3.9+, CMake 3.24+, and a C++20 compiler with OpenMP.
-[Installation and hardware requirements](docs/getting-started.md#install).
+To try MARS, run the following command from the source checkout on a Linux x86-64 machine with
+AVX-512. The Python package requires Python 3.9+, CMake 3.24+, and a C++20 compiler with OpenMP.
+See the [installation guide](docs/getting-started.md#install) for the full requirements.
 
 ```bash
 python -m pip install .
 ```
 
-Encode the corpus and queries with the same model. For a first search on a small corpus,
-keep the entire index in memory. [Prepare the input files](docs/getting-started.md#prepare-embeddings).
+For your first search, start with a small corpus that fits in memory. Use the same model for
+corpus and query embeddings. The [input guide](docs/getting-started.md#prepare-embeddings) shows
+how to prepare the three files in this example.
 
 ```python
 import mars
@@ -44,7 +45,7 @@ input corpus.
 
 ## Citation
 
-If you use MARS in your research, please cite the paper. [arXiv:2612.04573](https://arxiv.org/abs/2612.04573v1).
+If you find MARS useful in your research, please consider citing [our paper](https://arxiv.org/abs/2612.04573v1).
 
 ```bibtex
 @misc{liu2026mars,
