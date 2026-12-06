@@ -8,6 +8,8 @@ shortlist with eight-bit residuals. MARS runs these stages with AMX and AVX-512 
 IVF leaves together so SSD reads are few and dense, and sizes each query's shortlist and residual reads from an error
 model (uncertainty-guided reranking), so that every tier can live on SSD at little cost in throughput.
 
+https://github.com/user-attachments/assets/cfb2043f-b7f7-46ea-aede-1257567b2c41
+
 This repository holds MARS, the baselines the paper compares it with, and one script per table and figure of the
 paper.
 
