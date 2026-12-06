@@ -24,13 +24,31 @@ how to prepare the three files in this example.
 import mars
 import numpy as np
 
-mars.build("emb.npy", np.load("doclens.npy"), "index")
-index = mars.Index("index", placement="all_dram")
-scores, ids = index.search(np.load("queries.npy"), k=10)
+index_dir = "my_mars_index"
+
+# Build once to write the index files.
+mars.build("emb.npy", "doclens.npy", out=index_dir)
+
+# Open the saved index for this search or in a later Python session.
+index = mars.Index(index_dir, placement="all_dram")
+ids = index.search_ids(np.load("queries.npy"), k=10)
 ```
+
+On later runs, keep the same `index_dir` and start with the `mars.Index(...)` call.
+Both `embeddings` and `document_lengths` accept a file path or a NumPy array.
+
+`document_lengths[i]` (stored in `doclens.npy` above) is the number of embedding rows the
+encoder produced for passage `i`. Different encoders can produce different row counts for
+the same passage.
+
+For three passages with 3, 5, and 2 embedding rows, pass `document_lengths=[3, 5, 2]` to
+`mars.build()`. MARS computes the row offsets `[0, 3, 8, 10]` internally.
 
 Results are ordered by score, highest first. Each document ID is its zero-based position in the
 input corpus.
+
+Pass `passages=` at build time if you want to save the original text for retrieval. Supply one
+string per document in corpus order. [Passage text](docs/python.md#passage-text).
 
 ## Documentation
 

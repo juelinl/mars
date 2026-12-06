@@ -5,4 +5,5 @@
 #include "mars/index.hpp"
 #include "mars/inspect.hpp"
 #include "mars/log.hpp"
+#include "mars/passages.hpp"
 #include "mars/version.hpp"

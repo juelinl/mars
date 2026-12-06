@@ -120,6 +120,10 @@ NB_MODULE(_core, m) {
 
     m.def("version", &mars::version);
 
+    nb::class_<mars::passage_reader>(m, "_PassageReader")
+        .def(nb::init<const std::string&, const std::string&, size_t>())
+        .def("read", &mars::passage_reader::read, nb::call_guard<nb::gil_scoped_release>());
+
     m.def(
         "build",
         [](const std::string& embeddings,

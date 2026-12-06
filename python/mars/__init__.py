@@ -5,10 +5,11 @@ recall targets, and search it::
 
     import mars
 
-    mars.build("emb.npy", document_lengths, "index_dir")
-    index = mars.Index("index_dir")                      # the hybrid placement
+    index_dir = "my_mars_index"
+    mars.build("emb.npy", "doclens.npy", out=index_dir)  # once per corpus
+    index = mars.Index(index_dir)                        # the hybrid placement
     index.tune(train_queries, train_ground_truth)        # once per placement; stored with the index
-    scores, ids = index.search(queries, k=100, target_recall=0.95)
+    ids = index.search_ids(queries, k=100, target_recall=0.95)
 
 Queries are arrays of shape (n, 32, dim): every query has exactly 32 token embeddings
 (ColBERTv2's query length). MARS needs Linux and an x86-64 CPU with AVX-512.
@@ -21,8 +22,9 @@ import json
 import logging
 import os
 import tempfile
+from contextlib import ExitStack
 from dataclasses import dataclass
-from typing import Optional, Sequence, Tuple, Union
+from typing import Iterable, Optional, Sequence, Tuple, Union
 
 import numpy as np
 
@@ -218,12 +220,86 @@ class Index:
         lanes: int = 1,
         device: str = "auto",
     ):
-        self._index = _core._Index.open(os.fspath(path), _placement(placement), threads, lanes, device)
+        self._index = _core._Index.open(
+            os.path.abspath(path), _placement(placement), threads, lanes, device
+        )
         self._info = IndexInfo(**self._index.info())
+        self._passage_reader = None
 
     @property
     def info(self) -> IndexInfo:
         return self._info
+
+    def search_ids(
+        self,
+        queries,
+        k: int = 100,
+        *,
+        target_recall: Optional[float] = None,
+        n_probe: int = 96,
+        k_doc: int = 1800,
+        c_shortlist: float = 0.975,
+    ) -> np.ndarray:
+        """Returns only document IDs, with the same options and ranking as :meth:`search`."""
+        return self.search(
+            queries,
+            k,
+            target_recall=target_recall,
+            n_probe=n_probe,
+            k_doc=k_doc,
+            c_shortlist=c_shortlist,
+        )[1]
+
+    def search_passages(
+        self,
+        queries,
+        k: int = 100,
+        *,
+        passages: Optional[Sequence[str]] = None,
+        target_recall: Optional[float] = None,
+        n_probe: int = 96,
+        k_doc: int = 1800,
+        c_shortlist: float = 0.975,
+    ) -> tuple[np.ndarray, list[list[Optional[str]]]]:
+        """Returns ``(ids, texts)`` with one row per query and one entry per rank.
+
+        Reads passages saved by :func:`build` unless a sequence in corpus order is provided.
+        Missing results pair an ID of ``-1`` with ``None``. Search options are the same
+        as :meth:`search_ids`.
+        """
+        if passages is not None and (
+            isinstance(passages, (str, bytes)) or len(passages) != self._info.num_documents
+        ):
+            raise InvalidArgumentError(
+                f"passages must contain {self._info.num_documents} strings in corpus order"
+            )
+
+        ids = self.search_ids(
+            queries,
+            k,
+            target_recall=target_recall,
+            n_probe=n_probe,
+            k_doc=k_doc,
+            c_shortlist=c_shortlist,
+        )
+        if passages is None:
+            from ._passages import _STORE_NAME, _read_legacy_passages
+
+            wanted = list(dict.fromkeys(int(doc_id) for doc_id in ids.flat if doc_id >= 0))
+            reader = self._passage_reader
+            if reader is None:
+                path = os.path.join(self._info.path, _STORE_NAME)
+                if os.path.exists(path):
+                    reader = _core._PassageReader(path, self._info.id, self._info.num_documents)
+                    self._passage_reader = reader
+            if reader is None:
+                source = _read_legacy_passages(self._info.path, self._info.id, wanted)
+            else:
+                source = dict(zip(wanted, reader.read(wanted)))
+        else:
+            source = passages
+        texts = [[source[int(doc_id)] if doc_id >= 0 else None for doc_id in row] for row in ids]
+        return ids, texts
 
     def search(
         self,
@@ -309,27 +385,69 @@ class Index:
         )
 
 
+def _embeddings_file(embeddings: Union[PathLike, np.ndarray], directory: str) -> str:
+    if isinstance(embeddings, (str, os.PathLike)):
+        return os.fspath(embeddings)
+    if (
+        not isinstance(embeddings, np.ndarray)
+        or embeddings.ndim != 2
+        or embeddings.size == 0
+        or embeddings.dtype.kind != "f"
+        or embeddings.dtype.itemsize not in (2, 4)
+    ):
+        raise InvalidArgumentError(
+            "embeddings must be a file path or a nonempty float16 or float32 array of shape "
+            "(tokens, dim)"
+        )
+    path = os.path.join(directory, "embeddings.npy")
+    np.save(
+        path,
+        np.ascontiguousarray(embeddings, dtype=embeddings.dtype.newbyteorder("<")),
+        allow_pickle=False,
+    )
+    return path
+
+
 def _document_lengths_file(document_lengths, directory: str) -> str:
-    """A path for document_lengths: given as a path, or written from an array of token counts."""
     if isinstance(document_lengths, (str, os.PathLike)):
-        return os.fspath(document_lengths)
-    lengths = np.asarray(document_lengths)
-    if lengths.ndim != 1 or len(lengths) == 0 or (lengths <= 0).any():
-        raise InvalidArgumentError("document_lengths must be positive token counts, one per document")
-    if lengths.max() > np.iinfo(np.int32).max or len(lengths) > np.iinfo(np.int32).max:
+        source = os.fspath(document_lengths)
+        if os.path.splitext(source)[1].lower() != ".npy":
+            return source
+        try:
+            lengths = np.lib.format.open_memmap(source, mode="r")
+        except OSError as error:
+            raise FileError(f"cannot read document lengths from {source}: {error}") from error
+        except (ValueError, EOFError) as error:
+            raise InvalidArgumentError(f"invalid document lengths file {source}: {error}") from error
+    else:
+        lengths = np.asarray(document_lengths)
+    invalid_counts = "document_lengths must be positive integer token counts, one per document"
+    if (
+        lengths.ndim != 1
+        or lengths.size == 0
+        or lengths.dtype.kind not in "biuf"
+        or not (lengths > 0).all()
+    ):
+        raise InvalidArgumentError(invalid_counts)
+    limit = np.iinfo(np.int32).max
+    if len(lengths) > limit or lengths.max().item() > limit:
         raise InvalidArgumentError("document_lengths do not fit the int32 file format")
+    counts = lengths.astype("<i4", copy=False)
+    if lengths.dtype.kind == "f" and (lengths != counts).any():
+        raise InvalidArgumentError(invalid_counts)
     path = os.path.join(directory, "documents.lengths.bin")
     with open(path, "wb") as out:
-        np.array([len(lengths)], dtype="<i4").tofile(out)
-        lengths.astype("<i4").tofile(out)
+        np.array([len(counts)], dtype="<i4").tofile(out)
+        counts.tofile(out)
     return path
 
 
 def build(
-    embeddings: PathLike,
-    document_lengths,
+    embeddings: Union[PathLike, np.ndarray],
+    document_lengths: Union[PathLike, np.ndarray, Sequence[int]],
     out: PathLike,
     *,
+    passages: Optional[Iterable[str]] = None,
     threads: int = 0,
     shard_roots: Sequence[PathLike] = (),
     config: Optional[dict] = None,
@@ -337,20 +455,28 @@ def build(
     """Builds an index in directory ``out`` (created if missing; it must not hold an index).
 
     Args:
-        embeddings: the token embeddings, every document's tokens in document order: a .npy
-            file of shape (tokens, dim), float16 or float32 (``numpy.save``), or MARS's raw
-            emb.f16.bin / emb.bin.
-        document_lengths: each document's token count, as an array or as a doclens.bin path.
+        embeddings: every document's tokens in corpus order, as a float16 or float32 NumPy
+            array of shape (tokens, dim), a .npy path, or a MARS emb.f16.bin / emb.bin path.
+            Arrays are saved to a temporary .npy file for the build.
+        document_lengths: each document's token count, as a one-dimensional array, a .npy
+            path, or a MARS doclens.bin path.
         out: the index directory.
+        passages: optional text, one string per document in corpus order. Text is saved
+            alongside the index for :meth:`Index.search_passages`.
         threads: build threads; 0 uses every CPU this process may use.
         shard_roots: two or more directories, one per drive, to stripe the index files over.
         config: overrides of the paper's build configuration, e.g.
             ``{"partition": {"leaves": 1048576}}``.
     """
-    with tempfile.TemporaryDirectory() as scratch:
+    with tempfile.TemporaryDirectory() as scratch, ExitStack() as stack:
         mars_lengths = _document_lengths_file(document_lengths, scratch)
+        mars_embeddings = _embeddings_file(embeddings, scratch)
+        if passages is not None:
+            from ._passages import _save_passages
+
+            stack.enter_context(_save_passages(out, passages, mars_lengths))
         _core.build(
-            os.fspath(embeddings),
+            mars_embeddings,
             mars_lengths,
             os.fspath(out),
             threads,
@@ -362,14 +488,19 @@ def build(
 
 
 def build_configuration(
-    embeddings: PathLike, document_lengths, *, threads: int = 0, config: Optional[dict] = None
+    embeddings: Union[PathLike, np.ndarray],
+    document_lengths: Union[PathLike, np.ndarray, Sequence[int]],
+    *,
+    threads: int = 0,
+    config: Optional[dict] = None,
 ) -> dict:
     """The configuration :func:`build` would use for these inputs: the paper's defaults, the
-    overrides, and the partition sized from the corpus."""
+    overrides, and the partition sized from the corpus. Accepts the same input formats."""
     with tempfile.TemporaryDirectory() as scratch:
         mars_lengths = _document_lengths_file(document_lengths, scratch)
+        mars_embeddings = _embeddings_file(embeddings, scratch)
         text = _core.build_configuration(
-            os.fspath(embeddings), mars_lengths, threads, json.dumps(config) if config else "", ""
+            mars_embeddings, mars_lengths, threads, json.dumps(config) if config else "", ""
         )
     return json.loads(text)
 
@@ -401,7 +532,7 @@ def estimate_memory(path: PathLike) -> MemoryEstimate:
 
 def recall(ids, ground_truth, k: Optional[int] = None) -> float:
     """Recall@k: the mean fraction of each query's first k ground-truth documents found among
-    its first k results. ``ids`` is (n, at least k) as :meth:`Index.search` returns it;
+    its first k results. ``ids`` is (n, at least k) as :meth:`Index.search_ids` returns it;
     ``ground_truth`` is (n, at least k), best first. k defaults to ids.shape[1]."""
     found = np.asarray(ids)
     truth = np.asarray(ground_truth)

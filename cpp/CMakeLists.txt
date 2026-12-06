@@ -85,7 +85,7 @@ add_library(mars_io_lib STATIC
  io/uring_reader.cpp)
 mars_module(mars_io_lib)
 target_link_libraries(mars_io_lib PUBLIC mars_core_lib mars_config_lib mars_exec_lib Threads::Threads)
-# io_uring is required: every SSD read path uses it, and liburing 2.15 is vendored, so it always
+# io_uring is required for SSD vector tiers, and liburing 2.15 is vendored, so it always
 # builds. There is no pread-only build, since an io_uring fetch mode silently reading with pread
 # would mislabel results.
 if(DEFINED MARS_CPU_URING AND NOT MARS_CPU_URING)
@@ -233,7 +233,7 @@ mars_module(mars_api_lib)
 target_link_libraries(mars_api_lib PUBLIC mars_construction_lib)
 # The public API's code, compiled once: into libmars and into the Python module.
 add_library(mars_public_objects OBJECT api/build.cpp api/cpu.cpp api/index.cpp api/inspect.cpp
-            api/version.cpp)
+            api/passages.cpp api/version.cpp)
 target_include_directories(mars_public_objects PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(mars_public_objects PRIVATE mars_api_lib)
 target_compile_options(mars_public_objects PRIVATE -falign-functions=64)

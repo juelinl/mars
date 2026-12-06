@@ -48,21 +48,23 @@ This first search keeps the whole index in memory. Use a corpus that fits in you
 import mars
 import numpy as np
 
-document_lengths = np.load("doclens.npy")
+index_dir = "my_mars_index"
 queries = np.load("queries.npy").astype(np.float32, copy=False)
 
-mars.build("emb.npy", document_lengths, "index")
-index = mars.Index("index", placement="all_dram")
+mars.build("emb.npy", "doclens.npy", out=index_dir)
+index = mars.Index(index_dir, placement="all_dram")
 
 k = 10
-scores, ids = index.search(queries[:1], k=k)
-print(ids[0], scores[0])
+ids = index.search_ids(queries[:1], k=k)
+print(ids[0])
 ```
 
-On subsequent runs, open the existing index with `mars.Index`. Search returns two arrays of shape
-`(num_searched_queries, k)`, with the highest-scoring result first in each row.
+Build once, then reopen the saved index with `mars.Index(index_dir)` on subsequent runs.
+Either build input can also be a NumPy array. Search returns document IDs in an array of shape
+`(num_searched_queries, k)`, with the highest-scoring result first in each row. To include the
+matching text, see [Passage text](python.md#passage-text).
 
-For a larger index, check `mars.estimate_memory("index").resident("all_dram")` before opening it.
+For a larger index, check `mars.estimate_memory(index_dir).resident("all_dram")` before opening it.
 Choose an SSD-backed placement if the index exceeds your memory budget.
 [Index placement](concepts.md#index-placement) · [Memory estimates](python.md#module-functions).
 
@@ -98,6 +100,7 @@ workload tuning, use a few hundred to a few thousand representative training que
 
 ```python
 embeddings = np.load("emb.npy").astype(np.float32, copy=False)
+document_lengths = np.load("doclens.npy")
 ground_truth = exact_top_k(queries, embeddings, document_lengths, k)
 order = np.random.default_rng(7).permutation(len(queries))
 split = len(order) // 2
@@ -106,7 +109,7 @@ train, held_out = order[:split], order[split:]
 target = 0.95
 tuned = index.tune(queries[train], ground_truth[train], k=k, targets=(target,))
 if tuned.settings[0].reachable:
-    _, ids = index.search(queries[held_out], k=k, target_recall=target)
+    ids = index.search_ids(queries[held_out], k=k, target_recall=target)
     print(f"Held-out Recall@{k}: {mars.recall(ids, ground_truth[held_out]):.3f}")
 else:
     print(f"Target {target:.0%} was unreachable on the training queries.")

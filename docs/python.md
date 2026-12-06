@@ -20,11 +20,11 @@ index = mars.Index(path, placement="hybrid", threads=0, lanes=1, device="auto")
 `index.info` returns an `IndexInfo` with the corpus size, embedding dimension, placement, worker
 and lane counts, selected kernels, and load time.
 
-## Index.search
+## Search for document IDs
 
 ```text
-Index.search(queries, k=100, *, target_recall=None, n_probe=96, k_doc=1800,
-             c_shortlist=0.975) -> tuple[numpy.ndarray, numpy.ndarray]
+Index.search_ids(queries, k=100, *, target_recall=None, n_probe=96, k_doc=1800,
+                 c_shortlist=0.975) -> numpy.ndarray
 ```
 
 - **Queries.** Pass an array of shape `(n, 32, dim)` or `(32, dim)` for a single query. The input
@@ -34,9 +34,41 @@ Index.search(queries, k=100, *, target_recall=None, n_probe=96, k_doc=1800,
 - **Tuned search.** Set `target_recall` to use the fastest available setting that was tuned for
   at least that recall target, with your placement and `k`.
 
-Returns `(scores, ids)` in ranking order. Both arrays have shape `(n, k)`, including for a single
-query. Scores are approximate MaxSim values of type `float32`. IDs are `int64` and refer to zero-based
-positions in the input corpus. Missing results are padded with `-inf` and `-1`.
+Returns an `int64` array of shape `(n, k)`, including for a single query. IDs are zero-based
+positions in the input corpus, ordered by rank. Missing results are padded with `-1`.
+
+### Index.search
+
+`Index.search()` accepts the same arguments and returns `(scores, ids)`. Scores are approximate
+MaxSim values in a `float32` array of shape `(n, k)`. Missing scores are padded with `-inf`.
+
+## Passage text
+
+Passage text is optional. To save it during a build, pass one string per document in the
+same corpus order as `document_lengths` and the grouped embedding rows. `passages` accepts
+an iterable, so you can stream the text from a file.
+
+```python
+import mars
+
+index_dir = "my_mars_index"
+mars.build(embeddings, document_lengths, out=index_dir, passages=corpus_passages)
+
+# Reopen the index in this session or a later one.
+index = mars.Index(index_dir)
+ids, texts = index.search_passages(queries, k=10)
+```
+
+`texts[query][rank]` contains the passage for `ids[query, rank]`. A padded ID of `-1` corresponds
+to `None`. Search options such as `target_recall` work the same way as on `Index.search_ids()`.
+
+To use text already in memory with any existing index, call
+`index.search_passages(queries, k=10, passages=corpus_passages)` with a sequence in corpus order.
+Otherwise, the method reads `passages.bin` in the index directory. MARS maps its offset table
+and fetches the matching UTF-8 byte ranges with batched `io_uring` reads. The reader falls back
+to positional reads when the kernel disallows `io_uring` for text fetching. Copy the full index
+directory to keep the passages with their embeddings. MARS raises `mars.FileError` if the passage
+file is missing or belongs to a different index. Existing `passages.sqlite3` files can still be read.
 
 ## Index.tune
 
@@ -69,12 +101,25 @@ native operation runs.
 
 | Function | Behavior |
 | --- | --- |
-| `mars.build(embeddings, document_lengths, out, *, threads=0, shard_roots=(), config=None)` | Build a new index directory from an embeddings file and document lengths. Pass lengths as an array of positive counts or a `doclens.bin` path. Pass two or more drive directories via `shard_roots` to stripe the index. |
-| `mars.build_configuration(embeddings, document_lengths, *, threads=0, config=None)` | Return the effective build configuration as a dict, including partition sizing and any overrides in `config`. |
+| `mars.build(embeddings, document_lengths, out, *, passages=None, threads=0, shard_roots=(), config=None)` | Build a new index directory. Embeddings and document lengths each accept a NumPy array, a `.npy` path, or the corresponding [MARS binary file](command-line.md#input-files). Pass optional [passage text](#passage-text) to save it with the index. Pass two or more drive directories via `shard_roots` to stripe the index. |
+| `mars.build_configuration(embeddings, document_lengths, *, threads=0, config=None)` | Accept the same inputs as `mars.build` and return the effective build configuration as a dict, including partition sizing and any overrides in `config`. |
 | `mars.describe_index(path)` | Inspect the manifest for corpus dimensions, files, and served layouts without loading the index for search. |
 | `mars.verify_index(path, require_hashes=False)` | Recompute recorded file checksums. Set `require_hashes=True` to require a checksum for each file. |
 | `mars.estimate_memory(path)` | Estimate resident index bytes from the manifest. Call `.resident(placement)` to sum the parts for a placement. |
 | `mars.recall(ids, ground_truth, k=None)` | Compare the first `k` results to the exact top `k` IDs. The default is the width of `ids`. |
+
+In-memory embeddings must be a two-dimensional `float16` or `float32` array. Group each
+document's embedding rows together in corpus order. `document_lengths[i]` is the number of
+embedding rows the encoder produced for passage `i`. These counts are positive integers and
+must sum to the total number of embedding rows. When you change encoders, regenerate the
+embeddings and counts together. You can reuse the original passage text in the same order.
+
+For passages with 3, 5, and 2 embedding rows, pass `document_lengths=[3, 5, 2]` to
+`mars.build()`. MARS computes `[0, 3, 8, 10]` internally, so the three passages occupy
+`embeddings[0:3]`, `embeddings[3:8]`, and `embeddings[8:10]`.
+
+An embeddings array is saved to a temporary `.npy` file. Pass the existing file path for large
+corpora to avoid a second copy on disk.
 
 For memory estimates, allow about 400 MiB plus 40 MiB per lane for working memory. An IVF tier
 loaded into DRAM may temporarily require about twice that tier's resident size during opening.

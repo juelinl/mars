@@ -2,7 +2,9 @@
 
 import logging
 import shutil
+import sqlite3
 import threading
+from contextlib import closing
 
 import numpy as np
 import pytest
@@ -51,7 +53,76 @@ def corpus(tmp_path_factory):
     sims = queries @ embeddings.T  # (queries, query tokens, tokens)
     maxsim = np.maximum.reduceat(sims, starts, axis=2).sum(axis=1)  # (queries, documents)
     truth = np.argsort(-maxsim, axis=1, kind="stable")[:, :K].astype(np.int64)
-    return {"path": path, "root": root, "queries": queries, "truth": truth, "documents": len(lengths)}
+    return {
+        "path": path,
+        "root": root,
+        "queries": queries,
+        "truth": truth,
+        "documents": len(lengths),
+        "lengths": lengths,
+    }
+
+
+def test_build_from_array_and_lengths_file(corpus, tmp_path):
+    embeddings_file = corpus["root"] / "emb.npy"
+    embeddings = np.asfortranarray(np.load(embeddings_file))
+    lengths_file = tmp_path / "doclens.npy"
+    np.save(lengths_file, corpus["lengths"])
+    index_dir = tmp_path / "index"
+    passages = [f"段落 {doc_id}\nSecond line" for doc_id in range(corpus["documents"])]
+
+    mars.build(
+        embeddings, str(lengths_file), out=index_dir, passages=iter(passages), threads=4,
+        config=CONFIG,
+    )
+
+    index = mars.Index(index_dir, placement="all_dram", threads=2)
+    baseline = mars.Index(corpus["path"], placement="all_dram", threads=2)
+    scores, ids = index.search(corpus["queries"], k=K)
+    expected_scores, expected_ids = baseline.search(corpus["queries"], k=K)
+    np.testing.assert_array_equal(ids, expected_ids)
+    np.testing.assert_allclose(scores, expected_scores)
+    np.testing.assert_array_equal(index.search_ids(corpus["queries"], k=K), expected_ids)
+
+    disk_ids, disk_texts = index.search_passages(corpus["queries"], k=K)
+    memory_ids, memory_texts = baseline.search_passages(corpus["queries"], k=K, passages=passages)
+    np.testing.assert_array_equal(disk_ids, expected_ids)
+    np.testing.assert_array_equal(memory_ids, expected_ids)
+    assert disk_texts == memory_texts == [
+        [passages[doc_id] for doc_id in row] for row in ids
+    ]
+    with pytest.raises(mars.FileError, match="no saved passages"):
+        baseline.search_passages(corpus["queries"][0], k=K)
+
+    expected = mars.build_configuration(embeddings_file, corpus["lengths"], config=CONFIG)
+    actual = mars.build_configuration(embeddings, lengths_file, config=CONFIG)
+    assert actual["partition"] == expected["partition"]
+
+    store = index_dir / "passages.bin"
+    with store.open("r+b") as file:
+        file.seek(16)  # Bundle ID after the magic and the document count.
+        file.write(baseline.info.id.encode("ascii"))
+    reopened = mars.Index(index_dir, placement="all_dram", threads=2)
+    with pytest.raises(mars.FileError, match="belongs to a different index"):
+        reopened.search_passages(corpus["queries"][0], k=K)
+
+    store.unlink()
+    with closing(sqlite3.connect(index_dir / "passages.sqlite3")) as db, db:
+        db.execute("CREATE TABLE owner (bundle_id TEXT NOT NULL)")
+        db.execute("INSERT INTO owner VALUES (?)", (index.info.id,))
+        db.execute("CREATE TABLE passages (doc_id INTEGER PRIMARY KEY, text TEXT NOT NULL)")
+        db.executemany("INSERT INTO passages VALUES (?, ?)", enumerate(passages))
+    legacy_ids, legacy_texts = reopened.search_passages(corpus["queries"], k=K)
+    np.testing.assert_array_equal(legacy_ids, expected_ids)
+    assert legacy_texts == disk_texts
+
+
+@pytest.mark.parametrize("passages", [[], ["one", "extra"], [None], "one"])
+def test_invalid_passages_do_not_publish_index(tmp_path, passages):
+    index_dir = tmp_path / "index"
+    with pytest.raises(mars.InvalidArgumentError, match="passage"):
+        mars.build(np.zeros((1, DIM), dtype=np.float32), [1], index_dir, passages=passages)
+    assert list(index_dir.iterdir()) == []
 
 
 def test_info(corpus):
