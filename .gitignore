@@ -1,0 +1,6 @@
+# build directories (build.sh writes build/ by default)
+build/
+build-*/
+__pycache__/
+# macOS folder metadata
+.DS_Store

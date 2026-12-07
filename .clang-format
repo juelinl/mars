@@ -1,0 +1,35 @@
+# C++ formatting (clang-format 14+): tools/check_format.py checks, --fix applies.
+BasedOnStyle: Google
+Language: Cpp
+Standard: c++20
+IndentWidth: 4
+ColumnLimit: 100
+AccessModifierOffset: -4
+DerivePointerAlignment: false
+PointerAlignment: Left
+# One statement per line: bodies of ifs, loops and functions on their own lines.
+AllowShortFunctionsOnASingleLine: Inline
+AllowShortIfStatementsOnASingleLine: Never
+AllowShortLoopsOnASingleLine: false
+AllowShortBlocksOnASingleLine: Never
+AllowShortLambdasOnASingleLine: Inline
+AllowShortCaseLabelsOnASingleLine: false
+AllowShortEnumsOnASingleLine: false
+# Arguments and parameters that do not fit on one line: one per line.
+BinPackArguments: false
+BinPackParameters: false
+AllowAllArgumentsOnNextLine: true
+AllowAllParametersOfDeclarationOnNextLine: true
+BreakBeforeTernaryOperators: true
+# Definitions are separated by a blank line (kept, not enforced: clang-format 14 oscillates on
+# function-try-blocks when it enforces them).
+SeparateDefinitionBlocks: Leave
+EmptyLineBeforeAccessModifier: LogicalBlock
+SortIncludes: CaseSensitive
+IncludeBlocks: Preserve
+ReflowComments: false
+FixNamespaceComments: true
+NamespaceIndentation: None
+IndentPPDirectives: None
+# Long string literals stay whole, so an error message can be found with grep.
+BreakStringLiterals: false
