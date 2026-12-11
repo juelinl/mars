@@ -2,7 +2,7 @@
 
 The corpora's token embeddings and every system's index live here, one folder per corpus. Nothing in it is tracked by
 git except this file. `script/run.sh prepare` fills it: each system's `index.sh` fetches the corpus from the data store
-(`script/s3.conf`, to be updated) and builds its index from scratch, or with `--download`
+(`script/s3.conf`, a public bucket on the Open Storage Network) and builds its index from scratch, or with `--download`
 fetches the index the paper measured. To keep the data elsewhere, set `DATA` (default: this folder).
 
 ```

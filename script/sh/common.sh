@@ -38,9 +38,10 @@ launch() {
     exec "$@"
 }
 
-# s3 ARGS...: the AWS CLI's s3 command with the bucket's region and credentials (script/s3.conf).
+# s3 ARGS...: the AWS CLI's s3 command with the bucket's endpoint, region and credentials (script/s3.conf).
 s3() {
     local a=()
+    [ -n "${S3_ENDPOINT:-}" ] && a+=(--endpoint-url "$S3_ENDPOINT")
     [ -n "${S3_REGION:-}" ] && a+=(--region "$S3_REGION")
     [ -n "${S3_PROFILE:-}" ] && a+=(--profile "$S3_PROFILE")
     [ "${S3_UNSIGNED:-0}" = 1 ] && a+=(--no-sign-request)
@@ -51,7 +52,7 @@ s3() {
 fetch() {
     local src=$1 dst=$2
     [ -e "$dst" ] && return 0
-    [ -n "${STORE:-}" ] || die "no data store for $dst: the S3 bucket is to be updated (script/s3.conf)"
+    [ -n "${STORE:-}" ] || die "no data store for $dst: set S3_BUCKET or STORE (script/s3.conf)"
     mkdir -p "$(dirname "$dst")"
     case $src in
         s3://*/) s3 cp --recursive --only-show-errors "$src" "$dst.part" ;;

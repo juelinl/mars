@@ -41,8 +41,9 @@ six 3.75 TB NVMe instance-store drives, each its own ext4 file system.
 - Linux with io_uring (the paper: Ubuntu 24.04).
 - MARS: CMake >= 3.24, Ninja, a C++20 compiler with OpenMP (the paper: GCC 13), numactl, and python3 with numpy.
   liburing, fmt and Eigen are vendored.
-- The experiments: the AWS CLI (to download from S3), `sudo` (dropping the page cache, rewriting the SSD files before
-  each SSD run, switching hyperthreading for the runs measured without it), fio (Figure 1b) and perf (Section 7.3).
+- The experiments: the AWS CLI (to download from the data store; no AWS account needed), `sudo` (dropping the page
+  cache, rewriting the SSD files before each SSD run, switching hyperthreading for the runs measured without it),
+  fio (Figure 1b) and perf (Section 7.3).
 - The baselines: each runs in the conda environment the paper measured it in, which `setup.sh` unpacks from the data
   store; each baseline's README says how the environment was created. LEMUR, IGP and GEM build parts of their indexes
   on an NVIDIA GPU, as the paper's indexes were built: LEMUR trains its model there, and IGP and GEM run k-means and
@@ -71,16 +72,15 @@ query's exact float32 MaxSim top-100 as ground truth; the three main corpora als
 human relevance labels. [`dataset/README.md`](dataset/README.md) gives the layout under `dataset/<corpus>/` and every
 file format.
 
-**Download from S3 (optional).** The three main corpora, the baselines' environments and indexes, and MARS's
-partition and placement orders are in a data store on S3, set in [`script/s3.conf`](script/s3.conf) (bucket, region,
-credentials; `STORE` may also point at a local copy with the same layout). Each `index.sh` fetches the corpus it needs
+**Download from the data store (optional).** The three main corpora, the baselines' environments and indexes, and
+MARS's partition and placement orders are in a public bucket on the Open Storage Network (OSN), an S3-compatible
+object store read anonymously with the AWS CLI. [`script/s3.conf`](script/s3.conf) sets it (bucket, endpoint,
+region; `STORE` may also point at a local copy with the same layout). Each `index.sh` fetches the corpus it needs
 into `dataset/<corpus>/raw/`, so no separate download step is needed:
 
 ```bash
 mars/index.sh lotte                     # fetches LoTTE's raw files, then builds MARS's index
 ```
-
-> **Data store: to be updated.** The bucket and region in `script/s3.conf` are placeholders for now.
 
 **Your own data.** Any corpus name other than `lotte`, `hotpot` and `msmarco` is read from local files only: place
 `emb.f16.bin`, `emb.bin` or `emb.npy`, `doclens.bin`, `queries.bin` and `gt.tsv` in `dataset/<name>/raw/` (formats in
@@ -104,8 +104,8 @@ From scratch, `index.sh` runs `mars_build --onepass` with [`mars/build.json`](ma
 k-means into 524,288 IVF leaves, one-bit tiers, eight-bit residuals, placement of documents and leaves by similarity),
 then splits the residuals into the high and low planes that progressive reranking reads. On the paper's machine this
 takes 3-6 minutes per corpus at a peak of 16-36 GiB. Two builds from scratch share the partition but may order documents
-differently. With `--download` (optional, from S3), it fetches the paper's partition and placement orders (a few GB),
-rebuilds the index from them in 1-2 minutes, and checks every file's checksum against the paper's index.
+differently. With `--download` (optional, from the data store), it fetches the paper's partition and placement orders
+(a few GB), rebuilds the index from them in 1-2 minutes, and checks every file's checksum against the paper's index.
 
 Output: `dataset/<corpus>/mars/final` (eight-bit residuals) and `dataset/<corpus>/mars/planes` (high and low planes), with
 their tier files striped over `DRIVES`. `--variant fastscan|docorder|docorder-fastscan` adds the index variants the

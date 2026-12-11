@@ -26,12 +26,12 @@ export SUDO=${SUDO-sudo}
 # thread per physical core, with the siblings idle but online).
 export SMT=${SMT:-switch}
 
-# The data store: the S3 bucket, region and credentials in script/s3.conf. STORE (an s3:// URL or a local directory,
-# laid out as <dataset>/raw/, <dataset>/<system>/..., envs/) and MARS_BACKUP (MARS's partition and orders per corpus,
-# {d} = corpus) default to the bucket's.
-# Until the bucket is set, STORE stays empty.
+# The data store: the S3 bucket, endpoint, region and credentials in script/s3.conf. STORE (an s3:// URL or a local
+# directory, laid out as <dataset>/raw/, <dataset>/<system>/..., envs/) and MARS_BACKUP (MARS's partition and orders
+# per corpus, {d} = corpus) default to the bucket's.
+# With S3_BUCKET and STORE both empty, nothing is fetched.
 source "$(dirname "${BASH_SOURCE[0]}")/s3.conf"
-export S3_BUCKET S3_REGION S3_PREFIX S3_PROFILE S3_UNSIGNED
+export S3_BUCKET S3_ENDPOINT S3_REGION S3_PREFIX S3_PROFILE S3_UNSIGNED
 [ -n "${STORE:-}" ] || { [ -z "$S3_BUCKET" ] || STORE=s3://$S3_BUCKET/$S3_PREFIX; }
 export STORE=${STORE:-}
 [ -n "$S3_MARS_BACKUP" ] || { [ -z "$STORE" ] || S3_MARS_BACKUP="$STORE/{d}/mars/backup"; }

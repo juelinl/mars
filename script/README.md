@@ -21,7 +21,7 @@ its header. `DRY_RUN=1` makes it print the command instead of running it.
 |---|---|
 | `run.sh` | the entry point: `prepare`, an experiment, or `report` |
 | `config.sh` | the machine and the data (`dataset/`, CPUs, memory node, drives, kernels); every value can be set in the environment |
-| `s3.conf` | the data store (to be updated): S3 bucket, region, folder, credentials (an AWS CLI profile, or anonymous reads of a public bucket), and where MARS's partition and orders are; `STORE` replaces it with any s3:// URL or local directory |
+| `s3.conf` | the data store: the public OSN bucket (S3 bucket, endpoint, region, folder) read anonymously, or credentials (an AWS CLI profile) for a private copy, and where MARS's partition and orders are; `STORE` replaces it with any s3:// URL or local directory |
 | `sh/common.sh` | shell helpers: fetching from the store, the measurement wrapper, drive refresh, repeat order |
 | `py/memrun.py`, `py/summarize.py` | peak memory (PSS of the process tree) around every run; throughput and recall per setting |
 | `sh/<item>.sh` | one script per table or figure: which corpora, systems, configurations and repeats |
