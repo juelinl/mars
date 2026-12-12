@@ -82,10 +82,12 @@ into `dataset/<corpus>/raw/`, so no separate download step is needed:
 mars/index.sh lotte                     # fetches LoTTE's raw files, then builds MARS's index
 ```
 
-**Your own data.** Any corpus name other than `lotte`, `hotpot` and `msmarco` is read from local files only: place
-`emb.f16.bin`, `emb.bin` or `emb.npy`, `doclens.bin`, `queries.bin` and `gt.tsv` in `dataset/<name>/raw/` (formats in
-[`dataset/README.md`](dataset/README.md)) and run `mars/index.sh <name>`. The two larger corpora of Figure 9 (`wiki`,
-`msmarco2`) are such corpora; their section in [`dataset/README.md`](dataset/README.md) says what to build.
+The two larger corpora of Figure 9 (`wiki`, `msmarco2`) are in the store as well, with 0.6 and 1.9 TB of embeddings;
+their section in [`dataset/README.md`](dataset/README.md) lists the files.
+
+**Your own data.** Any other corpus name is read from local files only: place `emb.f16.bin`, `emb.bin` or `emb.npy`,
+`doclens.bin`, `queries.bin` and `gt.tsv` in `dataset/<name>/raw/` (formats in [`dataset/README.md`](dataset/README.md))
+and run `mars/index.sh <name>`.
 
 ## Building MARS and its index
 
@@ -170,7 +172,7 @@ EXPERIMENT` rebuilds a report from results already measured (`work/results/<expe
 | Figure 7: error models on held-out queries | `script/run.sh figure7` | MARS | 40-55 min per corpus |
 | Section 7.7: unseen queries | `script/run.sh unseen` | MARS | held-out set 2 |
 | Figure 8: drive scaling, p99 latency under load, single-query latency | `script/run.sh figure8` | MARS | load panel about 30 min per corpus; drive panel shares Figure 6's copies |
-| Figure 9 and Section 7.9: larger corpora | `script/run.sh figure9` | MARS, Chimera-CPU, PLAID | Wikipedia and MS MARCO v2 built by the user; PLAID's MS MARCO v2 bar needs an md RAID 0 ([`script/sh/figure9.sh`](script/sh/figure9.sh)) |
+| Figure 9 and Section 7.9: larger corpora | `script/run.sh figure9` | MARS, Chimera-CPU, PLAID | Wikipedia's and MS MARCO v2's embeddings from the data store (2.5 TB); PLAID's MS MARCO v2 bar needs an md RAID 0 ([`script/sh/figure9.sh`](script/sh/figure9.sh)) |
 | Table 8 and Section 7.10: index size and build cost | `script/run.sh table8` | MARS | about 15 min per corpus |
 
 Table 1 (positioning of the engines) is qualitative.

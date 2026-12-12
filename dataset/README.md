@@ -45,16 +45,19 @@ dataset/<corpus>/                     lotte, hotpot, msmarco
 ## The larger corpora (Figure 9)
 
 `wiki` (Wikipedia: PLAID's 21.0 M-passage DPR split, 2.56 B tokens, 8,757 Natural Questions dev queries) and `msmarco2`
-(MS MARCO v2 passages: 138 M passages, 7.93 B tokens, 8,184 dev and dev2 queries) are not in the data store: their
-embeddings take 0.6 and 1.9 TB in float16. Encode them with the same ColBERTv2 checkpoint as the other corpora, and place
-in `dataset/<corpus>/raw/`:
+(MS MARCO v2 passages: 138 M passages, 7.93 B tokens, 8,184 dev and dev2 queries) are in the data store too, encoded
+with the same ColBERTv2 checkpoint as the other corpora. Each `index.sh` downloads them into `dataset/<corpus>/raw/` as
+for the other corpora; their embeddings take 0.6 and 1.9 TB in float16, so `DATA` needs that much free space:
 
 ```
 raw/emb.npy          N x 128 float16 .npy array (beyond 2^31 tokens, so no int32 header), documents in id order
+raw/emb.npy.json     the encoding: passage and token counts, document length statistics, checkpoint
 raw/doclens.bin      int32 M, then M int32 document lengths
 raw/queries.bin      the evaluation queries (format below)
 raw/gt.tsv           each query's exact float32 MaxSim top-100 over the whole corpus
 ```
+
+Files already in `raw/` are not downloaded, so embeddings encoded locally in this layout are used instead.
 
 Then `mars/index.sh` builds MARS's index with the partition of these corpora (`mars/build.json`, `datasets`: Wikipedia
 4,096 coarse clusters and 2.1 M leaves from a 128 M-token sample; MS MARCO v2 8,192 and 8.4 M from 512 M; on the paper's

@@ -2,7 +2,7 @@
 # Figure 9 and Section 7.9: the larger corpora (Wikipedia, MS MARCO v2) at Recall@100 >= 0.95. Bars: MARS hybrid and
 # all-SSD, Chimera-CPU all-SSD, and PLAID (its whole index in DRAM on Wikipedia; memory-mapped from the SSDs on MS MARCO
 # v2, whose index exceeds DRAM), each at the configuration and setting in plans/figure9.tsv.
-# The corpora are not in the data store: their raw/ files are the user's (dataset/README.md, "The larger corpora").
+# The corpora's raw/ files come from the data store, 2.5 TB of embeddings (dataset/README.md, "The larger corpora").
 # Then the indexes (MARS's partition for these corpora is in mars/build.json; Chimera-CPU's index variant is built
 # here when missing; PLAID: the eight-bit index only, and on MS MARCO v2 its single-chunk copy):
 #   script/run.sh prepare --mars-only --dataset wiki,msmarco2

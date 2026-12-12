@@ -70,7 +70,13 @@ fetch() {
 fetch_raw() {
     local d=$1 r=$DATA/$1/raw f files="queries.bin gt.tsv doclens.bin emb.f16.bin.json emb.f16.bin"
     case $d in lotte | hotpot | msmarco) ;;
-    *)  # any other corpus (the larger ones of Figure 9, or the user's own): local files only, nothing in the store
+    wiki | msmarco2)  # the larger corpora of Figure 9: float16 .npy embeddings (0.6 and 1.9 TB), no relevance labels
+        [ "${2:-}" = fp32 ] && die "$d: no float32 copy in the store (Figure 9 runs MARS and PLAID, which read emb.npy)"
+        files="queries.bin gt.tsv doclens.bin"
+        [ "${2:-}" = queries ] || [ -s "$r/emb.f16.bin" ] || [ -s "$r/emb.bin" ] || files="$files emb.npy.json emb.npy"
+        for f in $files; do fetch "$STORE/$d/raw/$f" "$r/$f"; done
+        return 0 ;;
+    *)  # any other corpus (the user's own): local files only, nothing in the store
         for f in queries.bin gt.tsv doclens.bin; do [ -s "$r/$f" ] || die "$d: no $r/$f (dataset/README.md)"; done
         [ "${2:-}" = queries ] || [ -s "$r/emb.npy" ] || [ -s "$r/emb.f16.bin" ] || [ -s "$r/emb.bin" ] ||
             die "$d: no token embeddings in $r (emb.f16.bin, emb.bin or emb.npy; dataset/README.md)"
